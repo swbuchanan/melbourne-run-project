@@ -1,0 +1,132 @@
+import asyncio
+from pathlib import Path
+
+import pandas as pd
+from strava2gpx.src.strava2gpx import (
+    Strava2GPX,
+    StravaDailyRateLimitError,
+)
+
+"""
+Use the strava2gpx library, which I'm in the process of refactoring a bit,
+to fetch all of my running activities.
+
+It gets the files in reverse order (most recent first), and saves them
+to gpx files in the current directory.
+"""
+
+from config import STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET, REFRESH_TOKEN
+
+CSV_FILE = 'all_routes.csv'
+GPX_DIR = Path('gpx')
+
+
+def get_existing_activity_ids():
+    """Find downloaded activities even when the route CSV does not exist."""
+    existing_activity_ids = {
+        path.name for path in GPX_DIR.glob('run_*.gpx') if path.is_file()
+    }
+
+    try:
+        activities_csv = pd.read_csv(CSV_FILE, usecols=['id'])
+    except FileNotFoundError:
+        routes = [
+            {'name': activity_id, 'id': activity_id, 'coords': None}
+            for activity_id in sorted(existing_activity_ids)
+        ]
+        pd.DataFrame(
+            routes, columns=['name', 'id', 'coords']
+        ).to_csv(CSV_FILE, index=False)
+        print(
+            f'{CSV_FILE} did not exist, so it was created with '
+            f'{len(routes)} existing GPX activities.'
+        )
+    except (pd.errors.EmptyDataError, pd.errors.ParserError, ValueError) as error:
+        print(
+            f'Could not read {CSV_FILE}: {error}. Using GPX files instead.'
+        )
+    else:
+        existing_activity_ids.update(activities_csv['id'].dropna())
+
+    return existing_activity_ids
+
+async def get_all_activities():
+    '''
+    put in your Strava Api client_id, refresh_token, and client_secret
+    '''
+
+    # create an instance of strava2gpx
+    s2g = Strava2GPX(STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET, REFRESH_TOKEN)
+
+    # connect to the Strava API
+    await s2g.connect()
+
+    # get a list of all user's Strava activities
+    activities_list = await s2g.get_activities_list()  
+    print(activities_list)
+
+    for activity in activities_list:
+        activity_id = activity[1]
+        activity_type = activity[-1].lower()
+        timestamp = activity[-2]
+        if activity_type == 'run':
+            try:
+                await s2g.write_to_gpx(activity_id, f"run_{timestamp}")
+            except Exception:
+                print(f'failed to get activity {activity_id}')
+                continue
+
+async def get_new_activities():
+    '''
+    get new activities from the Strava API
+    '''
+    # create an instance of strava2gpx
+    s2g = Strava2GPX(STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET, REFRESH_TOKEN)
+
+    try:
+        await s2g.connect()
+        activities_list = await s2g.get_activities_list()
+        existing_activity_ids = get_existing_activity_ids()
+        GPX_DIR.mkdir(exist_ok=True)
+        num_new_activities = 0
+
+        for activity in activities_list:
+            activity_id = activity[1]
+            activity_type = activity[-1].lower()
+            timestamp = activity[-2]
+            activity_filename = f"run_{timestamp}.gpx"
+
+            if (
+                activity_type != 'run'
+                or activity_filename in existing_activity_ids
+            ):
+                continue
+
+            print(f'New activity {activity_filename} found')
+            try:
+                output = GPX_DIR / f'run_{timestamp}'
+                await s2g.write_to_gpx(activity_id, output)
+            except StravaDailyRateLimitError as error:
+                print(error)
+                print('Stopping without requesting any more activities.')
+                break
+            except Exception as error:
+                print(f'Failed to get activity {activity_id}: {error}')
+                continue
+
+            existing_activity_ids.add(activity_filename)
+            num_new_activities += 1
+
+        print(
+            'Done getting new activities. '
+            f'{num_new_activities} new activities added.'
+        )
+    except StravaDailyRateLimitError as error:
+        print(error)
+        print('Stopping without requesting any more activities.')
+    finally:
+        await s2g.close()
+
+
+if __name__ == '__main__':
+    asyncio.run(get_new_activities())
