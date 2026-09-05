@@ -4,7 +4,7 @@ from pathlib import Path
 import folium
 import pandas as pd
 
-from parsers import get_parser_for
+from .parsers import get_parser_for
 
 
 DIR = Path('gpx')

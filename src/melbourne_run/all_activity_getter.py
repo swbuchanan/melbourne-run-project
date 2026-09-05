@@ -1,3 +1,11 @@
+"""
+Use the strava2gpx library, which I'm in the process of refactoring a bit,
+to fetch all of my running activities.
+
+It gets the files in reverse order (most recent first), and saves them
+to gpx files in the current directory.
+"""
+
 import asyncio
 from pathlib import Path
 
@@ -7,15 +15,7 @@ from strava2gpx.src.strava2gpx import (
     StravaDailyRateLimitError,
 )
 
-"""
-Use the strava2gpx library, which I'm in the process of refactoring a bit,
-to fetch all of my running activities.
-
-It gets the files in reverse order (most recent first), and saves them
-to gpx files in the current directory.
-"""
-
-from config import STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET, REFRESH_TOKEN
+from .config import STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET, REFRESH_TOKEN
 
 CSV_FILE = 'all_routes.csv'
 GPX_DIR = Path('gpx')
@@ -58,23 +58,26 @@ async def get_all_activities():
     # create an instance of strava2gpx
     s2g = Strava2GPX(STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET, REFRESH_TOKEN)
 
-    # connect to the Strava API
-    await s2g.connect()
+    try:
+        # connect to the Strava API
+        await s2g.connect()
 
-    # get a list of all user's Strava activities
-    activities_list = await s2g.get_activities_list()  
-    print(activities_list)
+        # get a list of all user's Strava activities
+        activities_list = await s2g.get_activities_list()
+        print(activities_list)
 
-    for activity in activities_list:
-        activity_id = activity[1]
-        activity_type = activity[-1].lower()
-        timestamp = activity[-2]
-        if activity_type == 'run':
-            try:
-                await s2g.write_to_gpx(activity_id, f"run_{timestamp}")
-            except Exception:
-                print(f'failed to get activity {activity_id}')
-                continue
+        for activity in activities_list:
+            activity_id = activity[1]
+            activity_type = activity[-1].lower()
+            timestamp = activity[-2]
+            if activity_type == 'run':
+                try:
+                    await s2g.write_to_gpx(activity_id, f"run_{timestamp}")
+                except Exception:
+                    print(f'failed to get activity {activity_id}')
+                    continue
+    finally:
+        await s2g.close()
 
 async def get_new_activities():
     '''

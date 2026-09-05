@@ -180,21 +180,6 @@ class Strava2GPX:
         self.access_token = token
         return token
 
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.post(token_endpoint, data=form_data) as response:
-                    if response.status != 200:
-                        if response.status == 401:
-                            raise Exception('401 Unauthorized: Check Client ID, Client Secret, and Refresh Token')
-                        else:
-                            raise Exception('Failed to refresh access token')
-                    data = await response.json()
-                    self.access_token = data['access_token']
-                    return self.access_token
-            except Exception as e:
-                print('Error refreshing access token:', str(e))
-                raise
-
     async def get_strava_activities(self, page: int=1, per_page: int=200):
         """Fetch a page of activities."""
         if not self.access_token:

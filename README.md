@@ -4,21 +4,19 @@ This is a version of my previous Canberra-based running project.
 When living in Canberra I set a goal to run every street, inspired by Tom7.
 I ended up moving out of Canberra before I could complete the project.
 Now the idea lives on in Melbourne, although the goal is slightly different, since I think Melbourne is too big to run every street.
-Instead, my first goal will be to run to every suburb at least once from my apartment in Southbank.
+Instead, my first goal will be to run in every suburb at least once from my apartment in Southbank, and maybe eventually to run from Southbank to every suburb.
 I have about 3 years to complete this, starting from August 2026.
 I also intend to develop a framework to help me plan my routes in an optimal way that involves a minimum of retraced steps.
 
-Before going out my door, I need to establish the following:
+My next steps are the following
 - the exact geographic definition of Melbourne,
-- a graph-based map that I can use to plan routes,
-- a subdivision of the map into suburbs,
-- exact rules for what counts as a run in a suburb.
-- rules for whether I'm allowed to take public transport.
+- a graph-based map that I can use to plan routes and track my progress,
+    - this should be easy to edit later, since I expect that there will be edges that I need to add/remove based on real-life conditions that aren't reflected in government maps
+- set up a progress tracker that contains information like number of runs and total kilometers run, and how many suburbs I Have hit and how many I have remaining
+- some pathfinding algorithms that can help me find routes for the remaining suburbs
+    - eventually I want to be able to select run distances, and possibly at some point this should integrate public transport info if there are places that are too far to run to
 
 
-Some ideas for machine-learning extensions:
-- try to construct or improve a running network from aerial imagery and the vicmaps-based network
-- using imagery, make a route planner that can maximize or minimize things like road crossings, scenery, etc.
 
 # Project journal
 
