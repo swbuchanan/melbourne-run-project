@@ -12,6 +12,30 @@ HTML_FILE = 'all_routes.html'
 CSV_FILE = 'all_routes.csv'
 CSV_COLUMNS = ['name', 'id', 'coords']
 
+# OpenStreetMap now refuses tile requests that carry no Referer header (the
+# block image says so: "No referer sent. Access denied."). A browser never
+# sends one for a page opened straight from disk, so all_routes.html has to be
+# viewed over HTTP for the tiles to load - see serve_hint() below. The referrer
+# policy is the one OSM's tile usage policy asks for; it makes sure the Referer
+# is actually sent once the page *is* served from a URL.
+TILES = 'OpenStreetMap'
+TILES_REFERRER_POLICY = 'strict-origin-when-cross-origin'
+SERVE_PORT = 8000
+
+
+def add_basemap(route_map):
+    """Add the project's OSM basemap to a folium map built with ``tiles=None``."""
+    folium.TileLayer(TILES, referrerPolicy=TILES_REFERRER_POLICY).add_to(route_map)
+    return route_map
+
+
+def serve_hint(html_file=HTML_FILE):
+    return (
+        f'OSM tiles need a Referer, so open the map over HTTP, not from disk:\n'
+        f'  uv run python -m http.server {SERVE_PORT}\n'
+        f'  then open http://localhost:{SERVE_PORT}/{html_file}'
+    )
+
 
 def route_color(filename):
     """Return a stable, dark-enough colour for a route filename."""
@@ -61,7 +85,9 @@ def main():
     avg_lon = sum(
         lon for route in routes for _, lon in route['coords']
     ) / point_count
-    route_map = folium.Map(location=(avg_lat, avg_lon), zoom_start=12)
+    route_map = add_basemap(
+        folium.Map(location=(avg_lat, avg_lon), zoom_start=12, tiles=None)
+    )
 
     for route in routes:
         folium.PolyLine(
@@ -78,6 +104,7 @@ def main():
     ).to_csv(CSV_FILE, index=False)
 
     print(f'All routes plotted → {HTML_FILE}')
+    print(serve_hint())
     print(f'All routes saved → {CSV_FILE}')
 
 
