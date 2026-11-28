@@ -20,6 +20,7 @@ from melbourne_run import (
     all_activity_getter,
     boundaries,
     past_route_plotter,
+    paths,
     run_store,
     strava_sync,
 )
@@ -35,10 +36,13 @@ LARGE_IDS = pytest.mark.parametrize(
 
 @pytest.fixture
 def activity_csv(tmp_path, monkeypatch):
-    """Point all_activity_getter at an empty scratch gpx/ and CSV."""
+    """Point all_activity_getter at an empty scratch gpx/ and CSV.
+
+    It reads both defaults from ``melbourne_run.paths`` at call time.
+    """
     csv_path = tmp_path / "all_routes.csv"
-    monkeypatch.setattr(all_activity_getter, "CSV_FILE", str(csv_path))
-    monkeypatch.setattr(all_activity_getter, "GPX_DIR", tmp_path / "gpx")
+    monkeypatch.setattr(paths, "ALL_ROUTES_CSV", csv_path)
+    monkeypatch.setattr(paths, "GPX_DIR", tmp_path / "gpx")
     return csv_path
 
 
