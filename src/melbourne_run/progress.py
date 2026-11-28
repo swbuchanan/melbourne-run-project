@@ -1,0 +1,293 @@
+"""Phase 3: how much of Melbourne has actually been run.
+
+Suburb coverage is decided by plain point-in-polygon: every trackpoint of
+every run is spatially joined against the suburb polygons, and a run counts
+as having gone through a suburb once at least ``min_points`` of its points
+land inside that polygon. No street graph is involved. Suburb polygons are
+large and simple, so the GPS noise that makes graph map-matching fragile does
+not matter at this scale.
+
+The polygons used here are a simplified copy of the Vicmap boundaries
+(:func:`load_publish_suburbs`), not the full-resolution ones, so that the
+same computation runs locally and in CI, where the source geodatabase is not
+available. See that function for why the simplification is harmless.
+
+Inputs come from :mod:`melbourne_run.run_store`, never from ``gpx/``
+directly, for the same reason.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import geopandas as gpd
+import numpy as np
+import pandas as pd
+import shapely
+
+from . import boundaries, run_store
+
+DEFAULT_SUBURBS_PATH = Path("tracked_data/suburbs_publish.geojson")
+DEFAULT_PROGRESS_CSV = Path("data/progress.csv")
+
+NAME = boundaries.SUBURB_NAME_COLUMN
+
+# Simplification applied to the published polygons. 20 m in EPSG:7855
+# (metres); coordinates then snapped to 1e-5 degrees, about 1.1 m.
+SIMPLIFY_METRES = 20
+COORD_PRECISION_DEGREES = 1e-5
+
+#: Default "hit" threshold: how many trackpoints must land in a suburb for
+#: the run to count as having gone through it.
+DEFAULT_MIN_POINTS = 1
+
+EARTH_RADIUS_M = 6_371_000.0
+
+
+def _haversine_m(lat1, lon1, lat2, lon2):
+    phi1, phi2 = np.radians(lat1), np.radians(lat2)
+    dphi = np.radians(lat2 - lat1)
+    dlambda = np.radians(lon2 - lon1)
+    a = (
+        np.sin(dphi / 2) ** 2
+        + np.cos(phi1) * np.cos(phi2) * np.sin(dlambda / 2) ** 2
+    )
+    return 2 * EARTH_RADIUS_M * np.arcsin(np.sqrt(a))
+
+
+def build_publish_suburbs(data_dir: Path | str = "data") -> gpd.GeoDataFrame:
+    """Simplify the full Vicmap boundaries down to a git-tracked size.
+
+    The full ``data/suburbs.geojson`` is 20 MB, which is too big to commit
+    and too big to inline into a web page. Simplifying to 20 m and snapping
+    coordinates to ~1.1 m brings all 479 metro suburbs to under a megabyte.
+    Both tolerances are well inside the GPS noise of the traces being
+    classified, so suburb assignment is unaffected except for points within a
+    few metres of a boundary - where which suburb "really" applies is already
+    arbitrary.
+    """
+    suburbs = boundaries.load_suburbs(data_dir)[[NAME, "geometry"]]
+    simplified = suburbs.to_crs("EPSG:7855")
+    simplified.geometry = simplified.geometry.simplify(
+        SIMPLIFY_METRES, preserve_topology=True
+    )
+    simplified = simplified.to_crs("EPSG:4326")
+    simplified.geometry = shapely.set_precision(
+        simplified.geometry, COORD_PRECISION_DEGREES
+    )
+    return simplified
+
+
+def load_publish_suburbs(
+    path: Path | str = DEFAULT_SUBURBS_PATH,
+    data_dir: Path | str = "data",
+    force_rebuild: bool = False,
+) -> gpd.GeoDataFrame:
+    """Load the git-tracked simplified suburb polygons.
+
+    Rebuilds them from ``data/VMADMIN.gdb`` if the tracked file is missing,
+    which only works on a machine that has the source geodatabase.
+    """
+    path = Path(path)
+    if path.exists() and not force_rebuild:
+        return gpd.read_file(path)
+
+    suburbs = build_publish_suburbs(data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    suburbs.to_file(path, driver="GeoJSON", coordinate_precision=5)
+    return suburbs
+
+
+@dataclass
+class Progress:
+    """The computed state of the project.
+
+    ``per_run`` has one row per run; ``per_suburb`` has one row for *every*
+    metro suburb, including the unvisited ones, which is what the published
+    "22 of 479" figure needs. ``points`` is the per-trackpoint join, kept for
+    drawing maps and for drilling into a single run.
+    """
+
+    per_run: pd.DataFrame
+    per_suburb: pd.DataFrame
+    points: pd.DataFrame
+    min_points: int
+
+    @property
+    def suburbs_total(self) -> int:
+        return len(self.per_suburb)
+
+    @property
+    def suburbs_visited(self) -> int:
+        return int((self.per_suburb["runs"] > 0).sum())
+
+    @property
+    def suburbs_remaining(self) -> int:
+        return self.suburbs_total - self.suburbs_visited
+
+    @property
+    def total_km(self) -> float:
+        return float(self.per_run["km"].sum())
+
+    def summary(self) -> str:
+        """One-line-per-fact summary, for the CLI and the notebook."""
+        if self.per_run.empty:
+            return "No Melbourne runs recorded yet."
+        first = self.per_run["start"].min().date()
+        latest = self.per_run["start"].max().date()
+        return "\n".join(
+            [
+                f"Runs:      {len(self.per_run)} ({first} to {latest})",
+                f"Distance:  {self.total_km:,.1f} km",
+                (
+                    f"Suburbs:   {self.suburbs_visited} of {self.suburbs_total}"
+                    f" ({self.suburbs_remaining} remaining)"
+                ),
+                f"Threshold: {self.min_points} point(s) inside a suburb counts as a visit",
+            ]
+        )
+
+
+def _join_points(runs: list[run_store.Run], suburbs: gpd.GeoDataFrame) -> pd.DataFrame:
+    """Label every trackpoint with its suburb and its distance from the last one."""
+    rows = [
+        (run.id, index, lat, lon)
+        for run in runs
+        for index, (lat, lon) in enumerate(run.coords)
+    ]
+    columns = ["run", "idx", "lat", "lon"]
+    if not rows:
+        return pd.DataFrame(columns=[*columns, "suburb", "seg_m"])
+
+    points = pd.DataFrame(rows, columns=columns)
+    points = gpd.GeoDataFrame(
+        points,
+        geometry=gpd.points_from_xy(points["lon"], points["lat"]),
+        crs="EPSG:4326",
+    )
+
+    joined = gpd.sjoin(
+        points, suburbs[[NAME, "geometry"]], how="left", predicate="within"
+    )
+    # A point exactly on a shared boundary matches both suburbs; keep one.
+    joined = joined[~joined.index.duplicated(keep="first")]
+    joined = joined.sort_values(["run", "idx"])
+    joined = joined.rename(columns={NAME: "suburb"}).drop(columns="index_right")
+
+    # Distance from the previous point of the same run; 0 for the first point.
+    previous_lat = joined.groupby("run")["lat"].shift()
+    previous_lon = joined.groupby("run")["lon"].shift()
+    joined["seg_m"] = _haversine_m(
+        previous_lat, previous_lon, joined["lat"], joined["lon"]
+    ).fillna(0.0)
+
+    return pd.DataFrame(joined.drop(columns="geometry"))
+
+
+def compute(
+    runs: list[run_store.Run] | None = None,
+    suburbs: gpd.GeoDataFrame | None = None,
+    min_points: int = DEFAULT_MIN_POINTS,
+) -> Progress:
+    """Compute suburb coverage from the run store.
+
+    Distance inside a suburb is attributed to whichever suburb a segment's
+    *end* point falls in, rather than being split at the boundary. At a 1-2
+    second sampling rate the segments are a few metres long, so the error per
+    boundary crossing is negligible.
+    """
+    if runs is None:
+        runs = run_store.load()
+    if suburbs is None:
+        suburbs = load_publish_suburbs()
+
+    points = _join_points(runs, suburbs)
+    starts = {run.id: run.start for run in runs}
+
+    # One row per (suburb, run) that cleared the threshold.
+    inside = points.dropna(subset=["suburb"])
+    visits = (
+        inside.groupby(["suburb", "run"])
+        .agg(points=("idx", "size"), km=("seg_m", "sum"))
+        .reset_index()
+    )
+    visits = visits[visits["points"] >= min_points]
+    visits["km"] /= 1000
+    visits["start"] = visits["run"].map(starts)
+
+    # Per-run distance, and the suburbs it entered in the order it entered them.
+    km_by_run = points.groupby("run")["seg_m"].sum() / 1000
+    cleared = set(zip(visits["run"], visits["suburb"], strict=True))
+    entry_order = (
+        inside.groupby(["run", "suburb"])["idx"]
+        .min()
+        .reset_index()
+        .pipe(
+            lambda table: table[
+                [
+                    (run, suburb) in cleared
+                    for run, suburb in zip(table["run"], table["suburb"], strict=True)
+                ]
+            ]
+        )
+        .sort_values(["run", "idx"])
+        .groupby("run")["suburb"]
+        .apply(list)
+    )
+
+    per_run = pd.DataFrame(
+        {
+            "run": [run.id for run in runs],
+            "start": [run.start for run in runs],
+        }
+    )
+    per_run["km"] = per_run["run"].map(km_by_run).fillna(0.0)
+    per_run["suburbs"] = per_run["run"].map(entry_order)
+    per_run["suburbs"] = per_run["suburbs"].apply(
+        lambda value: value if isinstance(value, list) else []
+    )
+    per_run["n_suburbs"] = per_run["suburbs"].apply(len)
+    per_run = per_run.sort_values("start").reset_index(drop=True)
+
+    tally = visits.groupby("suburb").agg(
+        runs=("run", "nunique"), km=("km", "sum"), first_run=("start", "min")
+    )
+    per_suburb = (
+        suburbs[[NAME]]
+        .drop_duplicates()
+        .rename(columns={NAME: "suburb"})
+        .set_index("suburb")
+        .join(tally)
+    )
+    per_suburb["runs"] = per_suburb["runs"].fillna(0).astype(int)
+    per_suburb["km"] = per_suburb["km"].fillna(0.0)
+    per_suburb = per_suburb.sort_values(
+        ["runs", "km", "suburb"], ascending=[False, False, True]
+    )
+
+    return Progress(
+        per_run=per_run, per_suburb=per_suburb, points=points, min_points=min_points
+    )
+
+
+def write_progress_csv(
+    progress: Progress, path: Path | str = DEFAULT_PROGRESS_CSV
+) -> Path:
+    """Write one row per metro suburb, visited or not."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    table = progress.per_suburb.copy()
+    table["km"] = table["km"].round(2)
+    table["first_run"] = table["first_run"].apply(
+        lambda value: value.date().isoformat() if pd.notna(value) else ""
+    )
+    table.to_csv(path)
+    return path
+
+
+if __name__ == "__main__":
+    progress = compute()
+    print(progress.summary())
+    print()
+    print(f"Wrote {write_progress_csv(progress)}")
