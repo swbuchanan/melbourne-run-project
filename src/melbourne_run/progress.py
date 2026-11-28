@@ -49,10 +49,7 @@ def _haversine_m(lat1, lon1, lat2, lon2):
     phi1, phi2 = np.radians(lat1), np.radians(lat2)
     dphi = np.radians(lat2 - lat1)
     dlambda = np.radians(lon2 - lon1)
-    a = (
-        np.sin(dphi / 2) ** 2
-        + np.cos(phi1) * np.cos(phi2) * np.sin(dlambda / 2) ** 2
-    )
+    a = np.sin(dphi / 2) ** 2 + np.cos(phi1) * np.cos(phi2) * np.sin(dlambda / 2) ** 2
     return 2 * EARTH_RADIUS_M * np.arcsin(np.sqrt(a))
 
 

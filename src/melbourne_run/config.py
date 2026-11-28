@@ -10,12 +10,12 @@ load_dotenv(override=False)
 # are the corresponding names in .env. Most are identical, but VERIFY_TOKEN is
 # exposed by this module under a shorter name for compatibility with old code.
 _ENVIRONMENT_VARIABLES = {
-    'STRAVA_CLIENT_ID': 'STRAVA_CLIENT_ID',
-    'STRAVA_CLIENT_SECRET': 'STRAVA_CLIENT_SECRET',
-    'VERIFY_TOKEN': 'STRAVA_VERIFY_TOKEN',
-    'AUTH_CODE': 'AUTH_CODE',
-    'ACCESS_TOKEN': 'ACCESS_TOKEN',
-    'REFRESH_TOKEN': 'REFRESH_TOKEN',
+    "STRAVA_CLIENT_ID": "STRAVA_CLIENT_ID",
+    "STRAVA_CLIENT_SECRET": "STRAVA_CLIENT_SECRET",
+    "VERIFY_TOKEN": "STRAVA_VERIFY_TOKEN",
+    "AUTH_CODE": "AUTH_CODE",
+    "ACCESS_TOKEN": "ACCESS_TOKEN",
+    "REFRESH_TOKEN": "REFRESH_TOKEN",
 }
 
 # This documents which names config.py intentionally makes available when code
@@ -35,7 +35,7 @@ def __getattr__(name):
     if not value:
         # Mention the variable's name, but never include its secret value.
         raise RuntimeError(
-            f'Required environment variable {environment_name} is not set.'
+            f"Required environment variable {environment_name} is not set."
         )
 
     # Save the value as a normal module variable. Future requests can then use

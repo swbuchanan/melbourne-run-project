@@ -5,6 +5,7 @@ from typing import BinaryIO
 
 Coords = list[tuple[float, float]]
 
+
 class RouteParser(ABC):
     @abstractmethod
     def can_parse(self, path: Path) -> bool:
