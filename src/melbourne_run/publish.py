@@ -12,6 +12,12 @@ Two artefacts, both written to ``publish/``:
     ``site.Data``. Keeping the prose in the post and the numbers in a data
     file means a refresh touches only generated files.
 
+The routes are trimmed around home before they are drawn
+(:func:`trim_around`): every stretch of a trace within
+:data:`PRIVACY_RADIUS_METRES` of :data:`boundaries.HOME_LATLON` is cut out,
+because most runs start and finish there. Only the drawing is trimmed; the
+stored runs and every number on the page still use the full traces.
+
 Colour follows the project's published palette: run count is a magnitude, so
 it gets one blue hue stepped light-to-dark, with unvisited suburbs in a
 neutral grey that is deliberately outside the ramp. Routes take the adjacent
@@ -27,6 +33,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import folium
+import numpy as np
 
 from . import boundaries, paths, run_store
 from . import progress as progress_module
@@ -64,6 +71,12 @@ SURFACE = "#fcfcfb"
 
 # How many of the most recent runs the published data file carries.
 RECENT_RUNS = 8
+
+# Published routes leave out everything within this distance of home. Most
+# runs start and finish at home, so full traces would point straight at it:
+# when this was set, 25 of the 30 tracked runs started within 500 m of
+# HOME_LATLON, and that is the distance used here.
+PRIVACY_RADIUS_METRES = 500
 
 
 def display_name(suburb: str) -> str:
@@ -114,12 +127,93 @@ def _legend_html(max_runs: int) -> str:
     )
 
 
+def _local_plane_m(coords, centre) -> np.ndarray:
+    """(lat, lon) points as (east, north) metres from ``centre``.
+
+    An equirectangular projection on the same sphere as
+    :func:`progress._haversine_m`. Within a few kilometres of ``centre`` it
+    agrees with the haversine distance to centimetres, which is all a
+    straight segment's closest approach needs.
+    """
+    points = np.radians(np.asarray(coords, dtype=float))
+    lat0, lon0 = np.radians(centre)
+    east = (points[:, 1] - lon0) * np.cos(lat0)
+    north = points[:, 0] - lat0
+    return progress_module.EARTH_RADIUS_M * np.column_stack([east, north])
+
+
+def _closest_approach_m(starts: np.ndarray, ends: np.ndarray) -> np.ndarray:
+    """Distance from the origin to each straight segment ``starts -> ends``."""
+    direction = ends - starts
+    length_sq = (direction**2).sum(axis=1)
+    along = np.divide(
+        -(starts * direction).sum(axis=1),
+        length_sq,
+        out=np.zeros_like(length_sq),
+        where=length_sq > 0,
+    )
+    nearest = starts + np.clip(along, 0.0, 1.0)[:, None] * direction
+    return np.hypot(nearest[:, 0], nearest[:, 1])
+
+
+def trim_around(
+    coords,
+    centre: tuple[float, float] = boundaries.HOME_LATLON,
+    radius_m: float = PRIVACY_RADIUS_METRES,
+) -> list[list[tuple[float, float]]]:
+    """The parts of a trace that stay at least ``radius_m`` from ``centre``.
+
+    Every trackpoint closer than ``radius_m`` (haversine, in metres) is
+    dropped, and so is every segment whose straight line passes closer than
+    that, even when both of its ends are outside: decimated traces have
+    segments hundreds of metres long, which could otherwise cut across the
+    circle. What is left is returned as separate pieces, in trace order,
+    because a gap is never bridged. That removes a run's start and finish
+    near home, and also any stretch in the middle that passes back by it.
+
+    Cuts fall on existing trackpoints rather than being interpolated onto
+    the circle, so the published ends sit at varying distances beyond
+    ``radius_m`` instead of on a crisp ring around ``centre``.
+    Pieces of a single point draw nothing and are left out, so a run that
+    never leaves the circle comes back as an empty list.
+    """
+    if len(coords) < 2:
+        return []
+
+    lats, lons = np.asarray(coords, dtype=float).T
+    outside = progress_module._haversine_m(centre[0], centre[1], lats, lons) >= radius_m
+    plane = _local_plane_m(coords, centre)
+    keep_segment = (
+        outside[:-1]
+        & outside[1:]
+        & (_closest_approach_m(plane[:-1], plane[1:]) >= radius_m)
+    )
+
+    pieces: list[list[tuple[float, float]]] = []
+    current: list[tuple[float, float]] = []
+    for index, keep in enumerate(keep_segment):
+        if keep:
+            if not current:
+                current = [tuple(coords[index])]
+            current.append(tuple(coords[index + 1]))
+        elif current:
+            pieces.append(current)
+            current = []
+    if current:
+        pieces.append(current)
+    return pieces
+
+
 def build_map(
     progress: progress_module.Progress,
     runs: list[run_store.Run],
     suburbs,
 ) -> folium.Map:
-    """The published map: suburb coverage underneath, routes on top."""
+    """The published map: suburb coverage underneath, routes on top.
+
+    Routes are drawn trimmed around home (:func:`trim_around`); their
+    tooltips still give each run's full distance.
+    """
     display = suburbs[[NAME, "geometry"]].to_crs("EPSG:7855")
     display.geometry = display.geometry.simplify(
         DISPLAY_SIMPLIFY_METRES, preserve_topology=True
@@ -173,9 +267,12 @@ def build_map(
     km_by_run = dict(zip(progress.per_run["run"], progress.per_run["km"], strict=True))
     routes = folium.FeatureGroup(name="Runs", show=True).add_to(route_map)
     for run in runs:
+        pieces = trim_around(run.coords)
+        if not pieces:
+            continue
         local = run.start.astimezone(LOCAL_TZ)
         folium.PolyLine(
-            run.coords,
+            pieces,
             color=ROUTE_COLOR,
             weight=2.5,
             opacity=0.85,

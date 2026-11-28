@@ -83,6 +83,7 @@ uv run melbourne-run update --site /path/to/swbuchanan.github.io
 ```
 
 That downloads new Strava runs into `gpx/`, adds the new Melbourne ones to `tracked_data/melbourne_runs.json`, regenerates the published map and numbers into `publish/`, and copies them into the website checkout.
+The published map draws each route without the parts within 500 m of home (`publish.PRIVACY_RADIUS_METRES`); the numbers still count the full routes.
 Commit and push the website to publish them.
 Without `--site`, it prints the command that copies them in.
 

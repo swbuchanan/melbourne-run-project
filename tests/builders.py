@@ -10,6 +10,7 @@ import struct
 from datetime import UTC, datetime
 from pathlib import Path
 
+import folium
 import geopandas as gpd
 from shapely.geometry import box
 
@@ -72,6 +73,27 @@ def write_locality_list(path: Path, names=TOY_BOXES) -> Path:
 
 def on_toy_lat(*lons: float) -> list[tuple[float, float]]:
     return [(TOY_LAT, lon) for lon in lons]
+
+
+def route_lines(route_map: folium.Map) -> list[folium.PolyLine]:
+    """Every PolyLine on ``route_map``, however deeply it is nested."""
+    found, stack = [], [route_map]
+    while stack:
+        element = stack.pop()
+        if isinstance(element, folium.PolyLine):
+            found.append(element)
+        stack.extend(element._children.values())
+    return found
+
+
+def route_points(route_map: folium.Map) -> list[tuple[float, float]]:
+    """Every (lat, lon) drawn as a route: each PolyLine holds a list of pieces."""
+    return [
+        point
+        for line in route_lines(route_map)
+        for piece in line.locations
+        for point in piece
+    ]
 
 
 # --- GPX -------------------------------------------------------------------

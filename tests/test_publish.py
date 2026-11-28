@@ -2,19 +2,23 @@
 standalone HTML."""
 
 import json
+import math
 from datetime import datetime
 
 import pytest
 from builders import (
     IN_A,
     IN_B,
+    haversine_m,
     on_toy_lat,
+    route_lines,
+    route_points,
     toy_suburbs,
     utc,
     write_locality_list,
 )
 
-from melbourne_run import progress, publish, run_store
+from melbourne_run import boundaries, progress, publish, run_store
 from melbourne_run.run_store import Run
 
 
@@ -164,6 +168,113 @@ def test_recent_runs_are_capped():
 
     assert len(recent) == publish.RECENT_RUNS
     assert recent[0]["date"] == "2026-10-13"
+
+
+# --- Trimming routes around home ------------------------------------------
+# Toy traces around a made-up centre, laid out in metres east and north of it.
+# Distances are checked with builders.haversine_m, independently of the
+# publish module's own maths. Offsets avoid landing exactly on RADIUS.
+
+CENTRE = (-37.80, 144.95)
+RADIUS = 500
+
+
+def offset(east_m: float, north_m: float) -> tuple[float, float]:
+    """The point ``east_m``, ``north_m`` metres from CENTRE, near enough."""
+    lat = CENTRE[0] + math.degrees(north_m / 6_371_000.0)
+    lon = CENTRE[1] + math.degrees(
+        east_m / (6_371_000.0 * math.cos(math.radians(CENTRE[0])))
+    )
+    return (lat, lon)
+
+
+def trim(coords):
+    return publish.trim_around(coords, centre=CENTRE, radius_m=RADIUS)
+
+
+def assert_clear_of_centre(pieces):
+    for piece in pieces:
+        assert len(piece) >= 2
+        for lat, lon in piece:
+            assert haversine_m(CENTRE[0], CENTRE[1], lat, lon) >= RADIUS
+
+
+def test_trim_removes_both_ends_of_a_run_from_home():
+    # Out north, across east, and back south to the start: a loop from home.
+    north = [offset(0, d) for d in range(50, 2000, 100)]
+    across = [offset(e, 1950) for e in range(150, 2000, 100)]
+    south = [offset(1950, d) for d in range(1850, 1000, -100)]
+    home = [offset(e, e) for e in range(950, 0, -100)]
+    route = north + across + south + home
+
+    pieces = trim(route)
+
+    assert_clear_of_centre(pieces)
+    # The cuts fall on trackpoints: everything from the first point beyond
+    # the radius, 550 m out, to the last one, 636 m out on the way back.
+    first, last = route.index(offset(0, 550)), route.index(offset(450, 450))
+    assert pieces == [route[first : last + 1]]
+
+
+def test_trim_drops_a_run_that_never_leaves_the_radius():
+    route = [offset(e, n) for e, n in [(0, 0), (200, 100), (300, -300), (-400, 0)]]
+
+    assert trim(route) == []
+
+
+def test_trim_splits_a_run_that_passes_home_mid_route():
+    route = [offset(e, 0) for e in range(-2050, 2100, 100)]
+
+    pieces = trim(route)
+
+    assert len(pieces) == 2
+    assert_clear_of_centre(pieces)
+    assert pieces[0] == [offset(e, 0) for e in range(-2050, -500, 100)]
+    assert pieces[1] == [offset(e, 0) for e in range(550, 2100, 100)]
+
+
+def test_trim_drops_a_segment_that_cuts_across_the_radius():
+    # Both ends of the middle segment are well outside, but the straight line
+    # between them passes 300 m from the centre.
+    route = [offset(-900, 300), offset(-700, 300), offset(700, 300), offset(900, 300)]
+
+    assert trim(route) == [route[:2], route[2:]]
+
+
+def test_trim_keeps_a_route_far_from_home_whole_and_leaves_the_input_alone():
+    route = [offset(5000 + e, 3000) for e in range(0, 1000, 100)]
+    original = list(route)
+
+    assert trim(route) == [route]
+    assert route == original
+
+
+@pytest.mark.parametrize("route", [[], [offset(2000, 2000)]])
+def test_trim_of_a_trace_too_short_to_draw(route):
+    assert trim(route) == []
+
+
+def test_trim_defaults_to_home_and_the_privacy_radius():
+    near_home = [boundaries.HOME_LATLON, CENTRE]
+
+    assert publish.PRIVACY_RADIUS_METRES == 500
+    assert publish.trim_around(near_home) == []
+
+
+def test_build_map_draws_trimmed_routes_and_skips_ones_left_empty():
+    home = boundaries.HOME_LATLON
+    runs = [*RUNS, make_run(utc(2026, 11, 7, 20), [home, home])]
+
+    route_map = publish.build_map(
+        progress.compute(runs, toy_suburbs()), runs, toy_suburbs()
+    )
+
+    # The toy runs are all far from home, so only the run at home disappears.
+    assert len(route_lines(route_map)) == len(RUNS)
+    assert all(
+        haversine_m(*home, lat, lon) >= publish.PRIVACY_RADIUS_METRES
+        for lat, lon in route_points(route_map)
+    )
 
 
 def test_finalise_html(tmp_path):

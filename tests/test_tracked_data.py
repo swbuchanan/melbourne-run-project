@@ -8,7 +8,14 @@ import json
 
 import geopandas as gpd
 import pytest
-from builders import TRACKED_LOCALITIES, TRACKED_RUNS, TRACKED_SUBURBS
+from builders import (
+    TRACKED_LOCALITIES,
+    TRACKED_RUNS,
+    TRACKED_SUBURBS,
+    haversine_m,
+    route_lines,
+    route_points,
+)
 
 from melbourne_run import boundaries, progress, publish, run_store
 
@@ -75,6 +82,25 @@ def test_published_data_carries_the_same_numbers(computed):
     )
     assert len(data["visited"]) == SUBURBS_VISITED
     assert len(data["recent_runs"]) == publish.RECENT_RUNS
+
+
+def test_published_routes_stay_clear_of_home(runs, computed):
+    route_map = publish.build_map(
+        computed, runs, progress.load_publish_suburbs(TRACKED_SUBURBS)
+    )
+
+    home = boundaries.HOME_LATLON
+    nearest = min(haversine_m(*home, lat, lon) for lat, lon in route_points(route_map))
+    assert nearest >= publish.PRIVACY_RADIUS_METRES
+    # Every tracked run reaches beyond the radius, so every one is still drawn.
+    assert len(route_lines(route_map)) == RUNS
+    # Only the drawing is trimmed: the numbers still come from the full traces.
+    assert len(computed.per_run) == RUNS
+    assert round(computed.total_km, 1) == DISTANCE_KM
+    assert (computed.suburbs_visited, computed.suburbs_total) == (
+        SUBURBS_VISITED,
+        SUBURBS_TOTAL,
+    )
 
 
 def test_store_round_trips_byte_for_byte(runs, tmp_path):

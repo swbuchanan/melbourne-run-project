@@ -18,6 +18,7 @@ Phases 0–4 below are the plan as written; the dated progress entries record wh
 - **Phase 3:** `progress.py` counts suburbs by point-in-polygon over the tracked run store (`run_store.py`, `tracked_data/`), and `publish.py` writes the map and numbers the website shows.
   Every run counts, wherever it starts; `progress.py` also flags the runs that start within `boundaries.HOME_RADIUS_M` (1 km) of home and counts the suburbs they reach alongside.
   `uv run melbourne-run update` and `status` drive it (`main.py`); `python -m melbourne_run.progress` also writes `data/progress.csv`.
+  The published map draws each route without the parts within 500 m of `boundaries.HOME_LATLON` (`publish.trim_around`); the stored runs and every number use the full traces.
 - **Phase 4:** no `planner.py`.
   The home start point exists as `boundaries.HOME_LATLON`.
   `notebooks/explore_map_matching.ipynb` snaps a run's GPS points onto the graph and reports gaps as candidate override rows; it is the piece to promote into `src/` for edge coverage ("minimise retraced steps").
@@ -39,6 +40,7 @@ Settled; revisit only with the owner.
 - Melbourne runs are selected by location, not by date: most of `gpx/` is Canberra and travel runs.
 - Every run counts toward coverage, wherever it starts.
   Runs that start within 1 km of home are flagged, and the suburbs they reach are counted alongside the totals, never instead of them.
+- Published routes are trimmed around home, both at the ends and wherever a run passes back by it; only the drawing is trimmed, never the stored runs or the numbers.
 - New modules that touch `data/` take a `data_dir` parameter defaulting to `paths.DATA_DIR`.
 - Notebooks are thin drivers; logic moves into `src/melbourne_run/` once validated.
 
