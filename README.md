@@ -18,6 +18,20 @@ My next steps are the following
 
 
 
+# Updating progress
+
+After a run, from the repository root:
+
+```sh
+uv run melbourne-run update --site /path/to/swbuchanan.github.io
+```
+
+That pulls new activities from Strava into `gpx/`, refreshes
+`tracked_data/melbourne_runs.json`, regenerates the published map and figures
+into `publish/`, and copies them into the website checkout. Commit and push the
+website to publish them. Add `--no-fetch` to rebuild without calling Strava, or
+use `uv run melbourne-run status` to just print the current numbers.
+
 # Project journal
 
 - First step is setting up the maps

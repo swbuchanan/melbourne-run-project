@@ -23,6 +23,10 @@ MELBOURNE_BBOX = (
 
 SUBURB_NAME_COLUMN = "LOCALITY_NAME"
 
+# Where the runs start from: the apartment in Southbank. Every "run from home
+# to somewhere" in this project is measured from here.
+HOME_LATLON = (-37.8226, 144.9648)
+
 DEFAULT_DATA_DIR = Path("data")
 SUBURBS_FILENAME = "suburbs.geojson"
 SOURCE_GDB_FILENAME = "VMADMIN.gdb"

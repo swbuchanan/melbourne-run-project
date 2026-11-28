@@ -26,6 +26,7 @@ class Strava2GPX:
         self.client_id = client_id
         self.client_secret = client_secret
         self.refresh_token = refresh_token
+        self.refresh_token_rotated = False
         self.access_token = None
         self.activities_list = None
         self._rate_limit_wait_until = 0
@@ -175,17 +176,33 @@ class Strava2GPX:
         if not token:
             logger.error("No access_token in response payload %r", data)
             raise Strava2GPXError("Strava response missing access_token")
-        
+
+        # Strava may hand back a new refresh token, invalidating the old one.
+        # Keep it so long-lived callers (e.g. unattended CI) can persist it
+        # instead of failing to authenticate on their next run.
+        rotated = data.get("refresh_token")
+        if rotated and rotated != self.refresh_token:
+            logger.info("Strava rotated the refresh token")
+            self.refresh_token = rotated
+            self.refresh_token_rotated = True
+
         logger.info("Successfully refreshed access token")
         self.access_token = token
         return token
 
-    async def get_strava_activities(self, page: int=1, per_page: int=200):
-        """Fetch a page of activities."""
+    async def get_strava_activities(self, page: int=1, per_page: int=200, after: int | None=None):
+        """Fetch a page of activities.
+
+        ``after`` is a Unix timestamp; Strava then returns only activities
+        that started later than it, which lets a caller poll for new
+        activities without paging through the whole history.
+        """
         if not self.access_token:
             await self.refresh_access_token()
 
         params = {"page": page, "per_page": per_page}
+        if after is not None:
+            params["after"] = int(after)
         url = "https://www.strava.com/api/v3/athlete/activities"
 
         try:
