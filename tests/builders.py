@@ -17,6 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 TRACKED_DATA = REPO_ROOT / "tracked_data"
 TRACKED_RUNS = TRACKED_DATA / "melbourne_runs.json"
 TRACKED_SUBURBS = TRACKED_DATA / "suburbs_publish.geojson"
+TRACKED_LOCALITIES = TRACKED_DATA / "melbourne_localities.csv"
 TRACKED_OVERRIDES = REPO_ROOT / "graph_overrides.csv"
 
 
@@ -61,6 +62,12 @@ def toy_suburbs() -> gpd.GeoDataFrame:
         geometry=list(TOY_BOXES.values()),
         crs="EPSG:4326",
     )
+
+
+def write_locality_list(path: Path, names=TOY_BOXES) -> Path:
+    """A frozen locality list naming ``names``, by default the toy suburbs."""
+    path.write_text("LOCALITY_NAME\n" + "".join(f"{name}\n" for name in names))
+    return path
 
 
 def on_toy_lat(*lons: float) -> list[tuple[float, float]]:

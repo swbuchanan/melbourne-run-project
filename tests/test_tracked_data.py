@@ -6,16 +6,16 @@ If a run is added to the store, update the numbers here with it.
 
 import json
 
+import geopandas as gpd
 import pytest
-from builders import TRACKED_RUNS, TRACKED_SUBURBS
-from shapely.geometry import box
+from builders import TRACKED_LOCALITIES, TRACKED_RUNS, TRACKED_SUBURBS
 
 from melbourne_run import boundaries, progress, publish, run_store
 
 RUNS = 30
 DISTANCE_KM = 273.5
 SUBURBS_VISITED = 22
-SUBURBS_TOTAL = 479
+SUBURBS_TOTAL = 446
 
 
 @pytest.fixture(scope="module")
@@ -77,10 +77,19 @@ def test_store_entries_are_well_formed(runs):
         assert run_store.is_in_melbourne(run.coords)
 
 
-def test_tracked_suburbs_are_unique_and_inside_the_box():
-    suburbs = progress.load_publish_suburbs(TRACKED_SUBURBS)
-    west, south, east, north = boundaries.MELBOURNE_BBOX
+def test_tracked_suburbs_are_the_frozen_list():
+    # Read the file directly: load_publish_suburbs would hide extra polygons.
+    suburbs = gpd.read_file(TRACKED_SUBURBS)
+    names = boundaries.read_locality_list(TRACKED_LOCALITIES)
 
+    assert len(names) == SUBURBS_TOTAL
+    assert names == sorted(names)
     assert suburbs[progress.NAME].is_unique
+    assert set(suburbs[progress.NAME]) == set(names)
     assert suburbs.crs.to_epsg() == 4326
-    assert suburbs.intersects(box(west, south, east, north)).all()
+
+
+def test_frozen_list_is_what_the_rule_selects():
+    suburbs = gpd.read_file(TRACKED_SUBURBS)
+
+    assert len(boundaries.select_melbourne(suburbs)) == SUBURBS_TOTAL
