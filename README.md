@@ -32,6 +32,24 @@ into `publish/`, and copies them into the website checkout. Commit and push the
 website to publish them. Add `--no-fetch` to rebuild without calling Strava, or
 use `uv run melbourne-run status` to just print the current numbers.
 
+# Notebooks
+
+`notebooks/` holds exploration drivers; logic they validate moves into `src/melbourne_run/`.
+Notebooks are committed without outputs, execution counts or widget state, and CI fails if any are present.
+Strip them before committing:
+
+```sh
+uv run nbstripout notebooks/*.ipynb
+```
+
+Jupyter's "Clear All Outputs" is not enough on its own, because the check also rejects the random cell ids Jupyter assigns.
+
+To have git strip notebooks on commit while keeping outputs in your working copy, install the filter once per clone:
+
+```sh
+uv run nbstripout --install
+```
+
 # Project journal
 
 - First step is setting up the maps

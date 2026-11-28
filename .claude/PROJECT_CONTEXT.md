@@ -164,8 +164,8 @@ thing to promote into `src/` (e.g. `map_matching.py`).
 Uncommitted working-tree changes at snapshot time: `.gitignore` adds `*.json`
 (would stop *new* cache files being added but the 28 already-tracked ones stay
 tracked until `git rm --cached`); `run_statistics.ipynb` grew by ~700 lines
-(new weekly charts); trivial metadata churn in `data_retrieval.ipynb` and
-`sync_and_map_runs.ipynb`.
+(new weekly charts); trivial metadata churn in `data_retrieval.ipynb` (since
+deleted) and `sync_and_map_runs.ipynb`.
 
 GPX geography (first trackpoint): ~140 Canberra, ~13 Melbourne (Aug–Sep 2026),
 the rest overseas/interstate travel runs. Any Melbourne-only analysis must
@@ -185,10 +185,6 @@ All notebooks start with a cell that walks up to the dir containing
   interactive plots, nearest-node lookup, kept/dropped colouring, and an
   ipyleaflet click-to-edit map that appends rows to `graph_overrides.csv`.
 - `explore_map_matching.ipynb` — described in §4.
-- `data_retrieval.ipynb` — early exploration of the Victorian WFS
-  (`opendata.maps.vic.gov.au/geoserver/wfs`), Vicmap roads, a one-suburb
-  `graph_from_place`, and a preview of `load_suburbs()`. Mostly superseded by
-  `boundaries.py`/`street_graph.py`; historical.
 
 ## 7. Health checks (run 2026-10-05)
 

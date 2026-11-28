@@ -26,5 +26,8 @@ jobs:
       - name: Check formatting
         run: uv run ruff format --check .
 
+      - name: Check notebooks are stripped
+        run: uv run nbstripout --verify notebooks/*.ipynb
+
       - name: Run tests
         run: uv run pytest

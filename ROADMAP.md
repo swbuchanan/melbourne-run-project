@@ -6,7 +6,7 @@
 
 **What's already there:**
 - A working Strava→GPX ingestion pipeline (`all_activity_getter.py` + `strava2gpx/`) and a plotting script (`past_route_plotter.py`) that parses every GPX in `gpx/` via the `parsers/` registry and writes `all_routes.csv`/`all_routes.html`. Driven today by `notebooks/sync_and_map_runs.ipynb`.
-- Exploratory geo work in `notebooks/data_retrieval.ipynb`: loads `data/VMADMIN.gdb` (Vicmap Admin `LOCALITY_POLYGON` — Victoria's official/gazetted suburb boundaries) filtered to a Melbourne metro bbox, and pulls a walkable OSM graph for one suburb via `osmnx.graph_from_place(..., network_type="walk")`.
+- Exploratory geo work in `notebooks/data_retrieval.ipynb`: loads `data/VMADMIN.gdb` (Vicmap Admin `LOCALITY_POLYGON` — Victoria's official/gazetted suburb boundaries) filtered to a Melbourne metro bbox, and pulls a walkable OSM graph for one suburb via `osmnx.graph_from_place(..., network_type="walk")`. (That notebook has since been removed; `boundaries.py` and `street_graph.py` replaced it.)
 - `data/` also has an ABS `SAL_2021` shapefile (national statistical boundaries) downloaded but unused.
 - `main.py` is a stub — nothing is wired together yet.
 
@@ -36,14 +36,14 @@ The plan below promotes the notebook exploration into `src/melbourne_run/` modul
 ## Phase 0 — Consolidation groundwork
 
 Promote notebook logic into real modules so notebooks become thin drivers (matching the pattern `sync_and_map_runs.ipynb` already uses for ingestion):
-- New `src/melbourne_run/boundaries.py` and `src/melbourne_run/street_graph.py` will absorb the relevant cells from `data_retrieval.ipynb`.
+- New `src/melbourne_run/boundaries.py` and `src/melbourne_run/street_graph.py` will absorb the relevant cells from `data_retrieval.ipynb` (done; the notebook has since been removed).
 - Any new module that touches `data/` takes a `data_dir` parameter defaulting to `Path("data")` — never hardcode paths, since `data/` is gitignored/re-downloadable.
 
 ## Phase 1 — Geographic definition of Melbourne
 
 **Deliverable:** `src/melbourne_run/boundaries.py` with `load_suburbs(data_dir="data") -> geopandas.GeoDataFrame` and `suburb_containing(lat, lon) -> str | None`, backed by a canonical `data/suburbs.geojson` (EPSG:4326, one polygon per suburb, generated once from `VMADMIN.gdb`).
 
-**Reuse:** the existing `VMADMIN.gdb` load + EPSG:7855→4326 reprojection + metro-bbox filter from `data_retrieval.ipynb` cells 4–5.
+**Reuse:** the existing `VMADMIN.gdb` load + EPSG:7855→4326 reprojection + metro-bbox filter from `data_retrieval.ipynb` cells 4–5 (now in `boundaries.py`; the notebook has since been removed).
 
 **Concrete task:** define the Melbourne metro scope explicitly as a constant (bbox and/or an explicit suburb-name allowlist) in `boundaries.py` — not inferred — so it stays easy to edit if the scope changes.
 
