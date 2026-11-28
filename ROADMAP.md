@@ -86,4 +86,4 @@ Each phase is verifiable independently, without a UI:
 - Phase 3: run `progress.summary()` against existing `gpx/`/`all_routes.csv` data and manually confirm a couple of known-run suburbs show as "hit".
 - Phase 4: request a path from Southbank to a known unhit suburb, plot it on folium, eyeball that it's a sane walking route.
 
-No automated test suite exists yet (`pytest` is a dev dependency but unused) — consider adding basic unit tests per module as they're built (e.g. `suburb_containing` on fixed coordinates), but that's optional polish, not a blocker.
+The automated suite in `tests/` (run by `uv run pytest` and in CI) is small — consider adding basic unit tests per module as they're built (e.g. `suburb_containing` on fixed coordinates), but that's optional polish, not a blocker.

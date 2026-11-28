@@ -39,7 +39,8 @@ hand-maintained overrides) are implemented as real modules and work. Phase 3
 (progress tracker) and Phase 4 (pathfinding) have **not been started**; there is
 no `progress.py` or `planner.py`. The piece that would connect runs to the graph
 (map-matching a GPS trace onto graph edges) exists only as a validated
-exploratory notebook, not as a module. There are no tests. `main.py` is a stub
+exploratory notebook, not as a module. There were no tests (`tests/` has since
+been added; CI runs it). `main.py` is a stub
 that prints hello. Only ~13 of the 175 archived runs are actually in Melbourne;
 the rest are Canberra (~140) and travel runs, so "progress" against the Melbourne
 goal is near zero in the data itself.

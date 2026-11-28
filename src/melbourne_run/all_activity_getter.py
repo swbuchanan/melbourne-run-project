@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .config import STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET, REFRESH_TOKEN
+from .config import REFRESH_TOKEN, STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET
 from .strava2gpx import (
     Strava2GPX,
     StravaDailyRateLimitError,

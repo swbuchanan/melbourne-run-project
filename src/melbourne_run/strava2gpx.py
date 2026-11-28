@@ -5,13 +5,14 @@
 # Licensed under the MIT License; the full text is in LICENSE.strava2gpx next
 # to this file.
 
-import aiohttp
-import aiofiles
 import asyncio
-import os
 import logging
 import math
+import os
 import time
+
+import aiofiles
+import aiohttp
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 class Strava2GPXError(Exception):
     """Base exception for errors in Strava2GPX operations"""
-    pass # TODO: figure out what to do here
+    # TODO: figure out what to do here
 
 
 class StravaDailyRateLimitError(Strava2GPXError):
@@ -409,7 +410,7 @@ class Strava2GPX:
 '''
                     trkpts.append(trkpt)
 
-                trkpt =f'''     </gpxtpx:TrackPointExtension>
+                trkpt ='''     </gpxtpx:TrackPointExtension>
     </extensions>
    </trkpt>'''
                 trkpts.append(trkpt)
