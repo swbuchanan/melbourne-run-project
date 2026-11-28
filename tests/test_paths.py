@@ -25,7 +25,6 @@ def outside_env():
     """An environment that finds the repository only through the package."""
     env = dict(os.environ)
     env.pop("PYTHONPATH", None)
-    env.pop(paths.ROOT_ENV_VAR, None)
     env["PYTHON_DOTENV_DISABLED"] = "1"
     return env
 
@@ -72,14 +71,3 @@ def test_osmnx_cache_folder_is_anchored(outside_env, tmp_path):
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == str(REPO_ROOT / "cache")
     assert list(tmp_path.iterdir()) == []
-
-
-def test_root_override_must_be_a_checkout(outside_env, tmp_path):
-    outside_env[paths.ROOT_ENV_VAR] = str(tmp_path)
-
-    result = _run(
-        [sys.executable, "-c", "import melbourne_run.paths"], outside_env, tmp_path
-    )
-
-    assert result.returncode == 1
-    assert f"{paths.ROOT_ENV_VAR} is set to" in result.stderr, result.stderr

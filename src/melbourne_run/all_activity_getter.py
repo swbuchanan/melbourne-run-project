@@ -2,8 +2,9 @@
 Use the strava2gpx library, which I'm in the process of refactoring a bit,
 to fetch all of my running activities.
 
-It gets the files in reverse order (most recent first), and saves them
-to gpx files in the current directory.
+It gets the files in reverse order (most recent first). get_new_activities
+saves them to gpx files in the repo-root gpx/ directory, while
+get_all_activities still writes them to the current directory.
 """
 
 import asyncio
