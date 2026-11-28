@@ -10,7 +10,7 @@ I also intend to develop a framework to help me plan my routes in an optimal way
 
 # Current state
 
-- **Melbourne is defined** as the Vicmap Admin localities (the gazetted suburb boundaries) that intersect a metro bounding box, in `src/melbourne_run/boundaries.py`.
+- **Melbourne is defined** as the 446 Vicmap Admin localities (the gazetted suburb boundaries) whose centroid lies inside a metro bounding box, frozen as a tracked list; see [What counts as Melbourne](#what-counts-as-melbourne).
 - **A street graph for route planning** is built from the OpenStreetMap walk network, with hand-edited corrections in `graph_overrides.csv`, in `src/melbourne_run/street_graph.py`.
 - **The progress tracker** counts runs, kilometres, and suburbs visited and remaining, and publishes a map and the numbers to the website (`progress.py`, `run_store.py`, `publish.py`, and the `melbourne-run` command).
 - **Strava download**: new runs download from Strava into `gpx/` (`all_activity_getter.py`, with a modified copy of `strava2gpx`), and `past_route_plotter.py` maps every run.
@@ -42,6 +42,26 @@ Copy `.env.example` to `.env` at the repository root and fill in:
 Environment variables of the same names take priority over `.env`.
 `.env` is gitignored; never commit it.
 
+# What counts as Melbourne
+
+A suburb is a Vicmap Admin locality (`LOCALITY_POLYGON`, Victoria's gazetted locality boundaries).
+A locality counts as Melbourne when its centroid lies inside the box `MELBOURNE_BBOX` in `src/melbourne_run/boundaries.py` (longitude 144.55 to 145.55, latitude -38.15 to -37.45).
+Merely touching the box is not enough, which keeps out places such as Drysdale, Macedon and Healesville.
+That gives 446 localities.
+
+The 446 are frozen in `tracked_data/melbourne_localities.csv`, and the published total counts exactly the localities it names.
+Rebuilding the boundaries from `data/VMADMIN.gdb` applies the same rule and fails, naming the differences, if the result no longer matches the list.
+To change the definition, edit the box or the rule and rebuild; the rebuild names the localities that differ from the list.
+Edit the list to match, rebuild again, and commit the code, the list and the regenerated polygons together.
+
+Rebuilding needs `data/VMADMIN.gdb`.
+The first command rebuilds the full-resolution `data/suburbs.geojson`, and the second regenerates the tracked `tracked_data/suburbs_publish.geojson` from it:
+
+```sh
+uv run python -m melbourne_run.boundaries
+uv run python -c "from melbourne_run import progress; progress.load_publish_suburbs(force_rebuild=True)"
+```
+
 # Updating progress
 
 After a run, from the repository root:
@@ -65,7 +85,7 @@ It stops cleanly if it reaches Strava's daily rate limit; run it again the next 
 
 | Path | In git | What it holds |
 |---|---|---|
-| `tracked_data/` | yes | The Melbourne runs (`melbourne_runs.json`) and simplified suburb polygons (`suburbs_publish.geojson`): everything the tracker is built from |
+| `tracked_data/` | yes | The Melbourne runs (`melbourne_runs.json`), the localities that make up Melbourne (`melbourne_localities.csv`) and their simplified polygons (`suburbs_publish.geojson`): everything the tracker is built from |
 | `graph_overrides.csv` | yes | Hand-edited corrections to the street graph |
 | `gpx/` | no | Every run downloaded from Strava, anywhere in the world; the only copy, so back it up separately |
 | `data/` | no | The Vicmap Admin geodatabase `VMADMIN.gdb` and the caches derived from it, such as `suburbs.geojson` and `street_graph.graphml` |

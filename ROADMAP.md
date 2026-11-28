@@ -9,8 +9,9 @@ Phases 0–4 below are the plan as written; the dated progress entries record wh
 ## Status (2026-11-28)
 
 - **Phases 0–3 are done; Phase 4 has not started.**
-- **Phase 1:** `boundaries.py` defines Melbourne as the Vicmap Admin `LOCALITY_POLYGON` localities that intersect `MELBOURNE_BBOX`, cached as `data/suburbs.geojson`.
-  The box is an approximation: some of the localities it takes in lie mostly outside it.
+- **Phase 1:** `boundaries.py` defines Melbourne as the Vicmap Admin `LOCALITY_POLYGON` localities whose centroid lies inside `MELBOURNE_BBOX`, cached as `data/suburbs.geojson`.
+  The 446 it selects are frozen in `tracked_data/melbourne_localities.csv`, which is what the published total counts.
+  Whether the box's edges cut off localities that belong has not been checked against the source data.
 - **Phase 2:** `street_graph.py` builds the walk graph from one combined-polygon OSM fetch, applies `graph_overrides.csv`, and keeps the largest connected component.
   `graph_overrides.csv` holds 4 `add_edge` rows from 2026-09-04, with no reasons recorded; their node ids have not been checked against the current graph.
   The graph cache is all-or-nothing on the exact suburb list, so growing from a few inner suburbs to the whole metro area means one large Overpass fetch, repeated whenever the list changes.
@@ -30,6 +31,7 @@ Phases 0–4 below are the plan as written; the dated progress entries record wh
 Settled; revisit only with the owner.
 
 - Vicmap Admin `LOCALITY_POLYGON` defines "suburb", not the ABS `SAL_2021` boundaries.
+- A locality is in Melbourne when its centroid lies inside `MELBOURNE_BBOX`, not when it merely touches the box; the result is frozen as a tracked list.
 - The street graph comes from a single combined-polygon OSM fetch, not per-suburb fetches merged together.
 - The base graph is regenerable and gitignored; hand edits live only in `graph_overrides.csv`.
 - Simple file formats (GeoJSON, GraphML, CSV, JSON), no database and no new frameworks; use the libraries already in `pyproject.toml`.
@@ -37,10 +39,19 @@ Settled; revisit only with the owner.
 - New modules that touch `data/` take a `data_dir` parameter defaulting to `paths.DATA_DIR`.
 - Notebooks are thin drivers; logic moves into `src/melbourne_run/` once validated.
 
+## Progress (2026-11-28)
+
+- **Phase 1's definition of Melbourne tightened.** A Vicmap locality now counts only when its centroid, computed in EPSG:7855, lies inside `MELBOURNE_BBOX` (`boundaries.select_melbourne`); before, every locality touching the box counted.
+- That drops 33 of the 479 localities, all mostly outside the box, such as Drysdale, Clifton Springs and St Leonards on the Bellarine Peninsula, Macedon, Riddells Creek, Healesville, Gembrook, Koo Wee Rup and Little River.
+- None of the 33 had been visited, so the visited count is unchanged.
+- **New: `tracked_data/melbourne_localities.csv`**, the 446 locality names. `progress.load_publish_suburbs` counts exactly those, and rebuilding from `data/VMADMIN.gdb` fails, naming the differences, if the rule's result no longer matches the list.
+- **Not checked:** whether the box's edges, such as the southern edge at -38.15, cut off localities that belong. The tracked polygons only cover localities that touch the box, so that needs the source geodatabase.
+- **State at this entry:** 30 Melbourne runs, 273.5 km, 22 of 446 suburbs.
+
 ## Progress (2026-11-09)
 
 - **Phase 3 done, and published.** `src/melbourne_run/progress.py` implements the tracker as point-in-polygon only: one `geopandas.sjoin` of every trackpoint against the suburb polygons, with `min_points` as the "hit" threshold (default 1). `compute()` returns a `Progress` holding `per_run`, `per_suburb` (one row per metro suburb, visited or not) and the raw point join; `write_progress_csv()` emits `data/progress.csv` and `summary()` prints the headline numbers. The map-matching notebook is **not** the basis for this — suburb polygons are kilometres wide, so the GPS noise that makes graph matching fragile is irrelevant, and the graph stays reserved for Phase 4 planning.
-- **New: a git-trackable input.** The published tracker is regenerated outside this machine, where neither `gpx/` nor `data/` exists. `src/melbourne_run/run_store.py` keeps the Melbourne runs — and only those, selected by bbox membership, not by date — in `tracked_data/melbourne_runs.json`, decimated to ~1 m (Douglas-Peucker) and stored at 6 decimal places. 29 runs come to ~370 KB. `tracked_data/suburbs_publish.geojson` is the 479 metro polygons simplified to 20 m and snapped to ~1 m, 0.86 MB against the 20 MB full-resolution cache. Both are the single source of truth for publishing, so the same numbers come out anywhere. The simplification moves one borderline count (South Yarra 18 → 17 runs, a corner clip within 20 m of a boundary); the visited set and the total visit count are unchanged.
+- **New: a git-trackable input.** The published tracker is regenerated outside this machine, where neither `gpx/` nor `data/` exists. `src/melbourne_run/run_store.py` keeps the Melbourne runs — and only those, selected by bbox membership, not by date — in `tracked_data/melbourne_runs.json`, decimated to ~1 m (Douglas-Peucker) and stored at 6 decimal places. 29 runs come to ~370 KB. `tracked_data/suburbs_publish.geojson` is the metro polygons (479 at the time; 446 since 2026-11-28) simplified to 20 m and snapped to ~1 m, 0.86 MB against the 20 MB full-resolution cache. Both are the single source of truth for publishing, so the same numbers come out anywhere. The simplification moves one borderline count (South Yarra 18 → 17 runs, a corner clip within 20 m of a boundary); the visited set and the total visit count are unchanged.
 - **New: `src/melbourne_run/strava_sync.py`.** Appends runs published to Strava since the store's newest entry: one listing request using Strava's `after` filter, then one stream request per activity that is both a run and started inside the Melbourne bbox. It does not write to `gpx/` — use `all_activity_getter` for that. Two small changes to the vendored `strava2gpx` support it: `get_strava_activities` now accepts `after`, and `refresh_access_token` keeps a rotated refresh token (`refresh_token_rotated`) instead of silently discarding it, which matters for any unattended runner.
 - **New: `src/melbourne_run/publish.py`.** Writes `publish/melbourne_progress.html` (a standalone folium map: suburbs shaded by run count over a sequential blue ramp, unvisited in neutral grey, routes in orange, legend, hover tooltips) and `publish/melbourne_progress.json` (headline numbers and tables). The website repo copies both in via its `scripts/update-melbourne-runs.sh`; the post's prose is hand-written there and every number comes from the JSON, so a refresh touches only generated files.
 - **New: a one-command refresh.** `main.py` is no longer a stub: `uv run melbourne-run update` fetches new Strava activities into `gpx/`, refreshes the store from it, regenerates `publish/`, and with `--site <path>` hands the artefacts to the website checkout by calling that repo's own copy script. `--no-fetch` rebuilds from the GPX already on disk; `melbourne-run status` just prints the numbers. This replaces running `sync_and_map_runs.ipynb` by hand for the progress half of the job. It deliberately uses `all_activity_getter` rather than `strava_sync`, because locally the point is to keep `gpx/` complete - it holds every run anywhere and is the only copy; `strava_sync` is for an unattended runner that has no `gpx/`.
