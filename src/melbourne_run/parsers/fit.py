@@ -1,6 +1,9 @@
-from fitparse import FitFile
 from pathlib import Path
-from .base import RouteParser, Coords
+
+from fitparse import FitFile
+
+from .base import Coords, RouteParser
+
 
 class FitParser(RouteParser):
     def can_parse(self, path: Path) -> bool:

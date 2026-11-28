@@ -1,7 +1,9 @@
 import gzip
 from pathlib import Path
-from .base import RouteParser, Coords
+
+from .base import Coords, RouteParser
 from .fit import FitParser
+
 
 class FitGzParser(RouteParser):
     def can_parse(self, path: Path) -> bool:

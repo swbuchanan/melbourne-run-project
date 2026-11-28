@@ -1,13 +1,16 @@
-import gpxpy
 from pathlib import Path
-from .base import RouteParser, Coords
+
+import gpxpy
+
+from .base import Coords, RouteParser
+
 
 class GPXParser(RouteParser):
     def can_parse(self, path: Path) -> bool:
         return path.suffix.lower() == ".gpx"
 
     def parse(self, source: Path) -> Coords:
-        with open(source, "r") as gpx_file:
+        with open(source) as gpx_file:
             gpx = gpxpy.parse(gpx_file)
 
         coords = []

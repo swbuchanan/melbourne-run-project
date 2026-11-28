@@ -1,7 +1,8 @@
 from pathlib import Path
-from .gpx import GPXParser
+
 from .fit import FitParser
 from .fit_gz import FitGzParser
+from .gpx import GPXParser
 
 PARSERS = [
     GPXParser(),
