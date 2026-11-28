@@ -19,10 +19,9 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from strava2gpx.src.strava2gpx import Strava2GPX, StravaDailyRateLimitError
-
 from . import run_store
 from .config import REFRESH_TOKEN, STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET
+from .strava2gpx import Strava2GPX, StravaDailyRateLimitError
 
 # Strava's `after` filter is exclusive on the timestamp, but clocks and
 # rounding are not worth trusting at the boundary; overlap slightly and let
