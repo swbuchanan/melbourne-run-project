@@ -13,6 +13,7 @@ I also intend to develop a framework to help me plan my routes in an optimal way
 - **Melbourne is defined** as the 446 Vicmap Admin localities (the gazetted suburb boundaries) whose centroid lies inside a metro bounding box, frozen as a tracked list; see [What counts as Melbourne](#what-counts-as-melbourne).
 - **A street graph for route planning** is built from the OpenStreetMap walk network, with hand-edited corrections in `graph_overrides.csv`, in `src/melbourne_run/street_graph.py`.
 - **The progress tracker** counts runs, kilometres, and suburbs visited and remaining, and publishes a map and the numbers to the website (`progress.py`, `run_store.py`, `publish.py`, and the `melbourne-run` command).
+  It also records which runs start from home, and counts the suburbs those runs reach alongside the totals; see [Runs from home](#runs-from-home).
 - **Strava download**: new runs download from Strava into `gpx/` (`all_activity_getter.py`, with a modified copy of `strava2gpx`), and `past_route_plotter.py` maps every run.
 - **Not built yet**: pathfinding to the remaining suburbs, and regenerating the tracker unattended.
 
@@ -62,6 +63,17 @@ uv run python -m melbourne_run.boundaries
 uv run python -c "from melbourne_run import progress; progress.load_publish_suburbs(force_rebuild=True)"
 ```
 
+# Runs from home
+
+The goal is to run every suburb from the apartment, but every run counts toward the totals wherever it starts.
+The tracker records both.
+A run starts from home when its first trackpoint is within 1 km of the apartment: `HOME_RADIUS_M` and `HOME_LATLON` in `src/melbourne_run/boundaries.py`.
+A run from the apartment starts a few hundred metres away, where the watch gets its GPS fix, while a run from elsewhere starts kilometres away.
+
+After the headline numbers, `uv run melbourne-run status` prints how many runs start from home and how many suburbs those runs reach.
+In `progress.py`, each run's row has its start's distance from home and a `from_home` flag, and each suburb's row has a `runs_from_home` count, which `data/progress.csv` also carries.
+The published map and numbers do not show any of this.
+
 # Updating progress
 
 After a run, from the repository root:
@@ -76,7 +88,7 @@ Without `--site`, it prints the command that copies them in.
 
 - `--no-fetch` rebuilds from the GPX files already on disk without calling Strava.
 - `--verbose` lists the GPX files that could not be read.
-- `uv run melbourne-run status` prints the current numbers and changes nothing.
+- `uv run melbourne-run status` prints the current numbers, including the runs from home, and changes nothing.
 
 The first fetch on a new machine downloads every run in the Strava account.
 It stops cleanly if it reaches Strava's daily rate limit; run it again the next day to continue.

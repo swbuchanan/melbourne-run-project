@@ -16,6 +16,7 @@ Phases 0–4 below are the plan as written; the dated progress entries record wh
   `graph_overrides.csv` holds 4 `add_edge` rows from 2026-09-04, with no reasons recorded; their node ids have not been checked against the current graph.
   The graph cache is all-or-nothing on the exact suburb list, so growing from a few inner suburbs to the whole metro area means one large Overpass fetch, repeated whenever the list changes.
 - **Phase 3:** `progress.py` counts suburbs by point-in-polygon over the tracked run store (`run_store.py`, `tracked_data/`), and `publish.py` writes the map and numbers the website shows.
+  Every run counts, wherever it starts; `progress.py` also flags the runs that start within `boundaries.HOME_RADIUS_M` (1 km) of home and counts the suburbs they reach alongside.
   `uv run melbourne-run update` and `status` drive it (`main.py`); `python -m melbourne_run.progress` also writes `data/progress.csv`.
 - **Phase 4:** no `planner.py`.
   The home start point exists as `boundaries.HOME_LATLON`.
@@ -36,6 +37,8 @@ Settled; revisit only with the owner.
 - The base graph is regenerable and gitignored; hand edits live only in `graph_overrides.csv`.
 - Simple file formats (GeoJSON, GraphML, CSV, JSON), no database and no new frameworks; use the libraries already in `pyproject.toml`.
 - Melbourne runs are selected by location, not by date: most of `gpx/` is Canberra and travel runs.
+- Every run counts toward coverage, wherever it starts.
+  Runs that start within 1 km of home are flagged, and the suburbs they reach are counted alongside the totals, never instead of them.
 - New modules that touch `data/` take a `data_dir` parameter defaulting to `paths.DATA_DIR`.
 - Notebooks are thin drivers; logic moves into `src/melbourne_run/` once validated.
 
@@ -46,7 +49,14 @@ Settled; revisit only with the owner.
 - None of the 33 had been visited, so the visited count is unchanged.
 - **New: `tracked_data/melbourne_localities.csv`**, the 446 locality names. `progress.load_publish_suburbs` counts exactly those, and rebuilding from `data/VMADMIN.gdb` fails, naming the differences, if the rule's result no longer matches the list.
 - **Not checked:** whether the box's edges, such as the southern edge at -38.15, cut off localities that belong. The tracked polygons only cover localities that touch the box, so that needs the source geodatabase.
-- **State at this entry:** 30 Melbourne runs, 273.5 km, 22 of 446 suburbs.
+- **New: runs from home.** The README's goal is to run every suburb from the apartment, so `progress.compute` now records, per run, how far its first trackpoint is from `boundaries.HOME_LATLON` and whether that is within `boundaries.HOME_RADIUS_M` (1 km).
+- Each suburb also gets a `runs_from_home` count, and `melbourne-run status` prints both after the headline numbers.
+  Which runs count toward the totals is unchanged.
+- 26 of the 30 runs start from home, all within 700 m of it.
+  The other 4, from July 2026, start about 15 km away.
+  They are the only runs through Box Hill and Box Hill North, so runs from home reach 20 of the 22 suburbs.
+- The published map and numbers do not show the flag.
+- **State at this entry:** 30 Melbourne runs, 273.5 km, 22 of 446 suburbs; 26 runs from home, reaching 20 suburbs.
 
 ## Progress (2026-11-09)
 
