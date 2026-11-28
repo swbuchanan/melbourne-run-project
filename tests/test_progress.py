@@ -254,16 +254,6 @@ def test_home_radius_is_measured_in_metres_not_degrees():
     assert list(result.per_run["from_home"]) == [True, False]
 
 
-def test_the_radius_is_a_setting():
-    run = make_run(utc(2026, 11, 1), from_home_to_a(north_of_home(1100)))
-
-    result = progress.compute([run], toy_suburbs(), home_radius_m=1500)
-
-    assert result.home_radius_m == 1500
-    assert bool(result.per_run["from_home"][0])
-    assert "start within 1.5 km of home" in result.summary()
-
-
 def test_runs_from_home_are_counted_alongside_every_run():
     home_run = make_run(utc(2026, 11, 5, 20), from_home_to_a(north_of_home(200)))
 
@@ -288,28 +278,37 @@ def test_runs_from_home_are_counted_alongside_every_run():
 
 
 def test_where_a_run_starts_does_not_change_coverage():
-    home_run = make_run(utc(2026, 11, 5, 20), from_home_to_a(north_of_home(200)))
-    runs = [RUN_1, RUN_2, home_run]
+    # The same routes through A and B, started at home or 5 km north of it.
+    # The first leg ends in the gap between suburbs, so no suburb's distance
+    # depends on where the run started.
+    def routes(start):
+        return [
+            make_run(
+                utc(2026, 11, 1, 20), [start, *on_toy_lat(GAP, *IN_A, GAP, *IN_B)]
+            ),
+            make_run(utc(2026, 11, 3, 20), [start, *on_toy_lat(GAP, IN_A[1], GAP)]),
+        ]
 
-    nobody_home = progress.compute(runs, toy_suburbs(), home_radius_m=0)
-    everyone_home = progress.compute(runs, toy_suburbs(), home_radius_m=1e9)
+    from_home = progress.compute(routes(north_of_home(200)), toy_suburbs())
+    from_away = progress.compute(routes(north_of_home(5000)), toy_suburbs())
 
-    assert nobody_home.runs_from_home == 0
-    assert everyone_home.runs_from_home == 3
-    for result in (nobody_home, everyone_home):
-        assert result.total_km == pytest.approx(
-            progress.compute(runs, toy_suburbs()).total_km
-        )
+    assert from_home.runs_from_home == 2
+    assert from_away.runs_from_home == 0
+    for result in (from_home, from_away):
         assert result.suburbs_visited == 2
     columns = ["runs", "km", "first_run"]
     pd.testing.assert_frame_equal(
-        nobody_home.per_suburb[columns], everyone_home.per_suburb[columns]
+        from_home.per_suburb[columns], from_away.per_suburb[columns]
+    )
+    assert from_home.per_suburb.loc[SUBURB_A, "km"] == pytest.approx(
+        path_km([GAP, *IN_A]) + path_km([GAP, IN_A[1]])
     )
     pd.testing.assert_series_equal(
-        nobody_home.per_suburb["runs"],
-        everyone_home.per_suburb["runs_from_home"],
+        from_home.per_suburb["runs"],
+        from_home.per_suburb["runs_from_home"],
         check_names=False,
     )
+    assert (from_away.per_suburb["runs_from_home"] == 0).all()
 
 
 def test_empty_store_has_the_home_columns():

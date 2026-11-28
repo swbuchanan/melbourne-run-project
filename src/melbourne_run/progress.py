@@ -123,7 +123,7 @@ class Progress:
     drawing maps and for drilling into a single run.
 
     ``per_run["from_home"]`` says whether a run started within
-    ``home_radius_m`` of home, and ``per_suburb["runs_from_home"]`` counts
+    :data:`boundaries.HOME_RADIUS_M` of home, and ``per_suburb["runs_from_home"]`` counts
     only those runs. Every other figure counts every run.
     """
 
@@ -131,7 +131,6 @@ class Progress:
     per_suburb: pd.DataFrame
     points: pd.DataFrame
     min_points: int
-    home_radius_m: float
 
     @property
     def suburbs_total(self) -> int:
@@ -174,7 +173,7 @@ class Progress:
                 f"Threshold: {self.min_points} point(s) inside a suburb counts as a visit",
                 (
                     f"From home: {self.runs_from_home} of {len(self.per_run)} runs"
-                    f" start within {self.home_radius_m / 1000:g} km of home;"
+                    f" start within {boundaries.HOME_RADIUS_M / 1000:g} km of home;"
                     f" they reach {self.suburbs_visited_from_home} of"
                     f" {self.suburbs_total} suburbs"
                 ),
@@ -236,7 +235,6 @@ def compute(
     runs: list[run_store.Run] | None = None,
     suburbs: gpd.GeoDataFrame | None = None,
     min_points: int = DEFAULT_MIN_POINTS,
-    home_radius_m: float = boundaries.HOME_RADIUS_M,
 ) -> Progress:
     """Compute suburb coverage from the run store.
 
@@ -246,7 +244,7 @@ def compute(
     boundary crossing is negligible.
 
     A run starts from home when its first trackpoint is within
-    ``home_radius_m`` of :data:`boundaries.HOME_LATLON`. That only adds the
+    :data:`boundaries.HOME_RADIUS_M` of :data:`boundaries.HOME_LATLON`. That only adds the
     ``from_home`` and ``runs_from_home`` columns; which runs count toward
     coverage does not depend on it.
     """
@@ -259,7 +257,7 @@ def compute(
     starts = {run.id: run.start for run in runs}
     distances = home_distance_m(runs)
     # NaN, for a run with no trackpoints, compares False: no start, not home.
-    at_home = distances <= home_radius_m
+    at_home = distances <= boundaries.HOME_RADIUS_M
     from_home = dict(zip([run.id for run in runs], at_home, strict=True))
 
     # One row per (suburb, run) that cleared the threshold.
@@ -343,7 +341,6 @@ def compute(
         per_suburb=per_suburb,
         points=points,
         min_points=min_points,
-        home_radius_m=home_radius_m,
     )
 
 
