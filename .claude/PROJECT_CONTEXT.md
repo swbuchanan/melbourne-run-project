@@ -3,10 +3,12 @@
 Snapshot written 2026-10-05 from a read-through of the repository. Read this
 first, then `README.md` (goal) and `ROADMAP.md` (phased plan + progress log).
 
-**Out of date in one respect:** this snapshot says Phase 3 is unstarted. It was
-built on 2026-11-09, along with the pipeline that publishes it to
-swbuchanan.github.io — see ROADMAP's "Progress (2026-11-09)" entry for
-`progress.py`, `run_store.py`, `strava_sync.py`, `publish.py` and `tracked_data/`.
+**Out of date since 2026-11-09:** this snapshot says Phase 3 is unstarted,
+`main.py` is a stub and no home constant exists. Phase 3 was built on
+2026-11-09, along with the pipeline that publishes it to swbuchanan.github.io,
+the `melbourne-run update`/`status` CLI and `boundaries.HOME_LATLON` — see
+ROADMAP's "Progress (2026-11-09)" entry for `progress.py`, `run_store.py`,
+`strava_sync.py`, `publish.py` and `tracked_data/`.
 `CLAUDE.md` holds the tooling rules (uv only, `uv run` for everything).
 
 ## 1. What this project is
