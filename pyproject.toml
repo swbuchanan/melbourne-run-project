@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "melbourne-run-project"
 version = "0.1.0"
-description = "Add your description here"
+description = "Track and plan runs from Southbank into every suburb of Melbourne."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
