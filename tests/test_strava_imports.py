@@ -59,6 +59,10 @@ def _run(command, env, cwd):
 def test_update_console_script_reaches_missing_credentials(isolated_env, tmp_path):
     script = Path(sys.executable).parent / "melbourne-run"
     assert script.is_file(), f"console script not installed at {script}"
+    # config raises on the first empty name an import statement reads, so
+    # leave exactly one empty to make the message independent of import order.
+    isolated_env["STRAVA_CLIENT_SECRET"] = "dummy"
+    isolated_env["REFRESH_TOKEN"] = "dummy"
 
     result = _run([str(script), "update"], isolated_env, tmp_path)
 
