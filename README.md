@@ -13,7 +13,7 @@ I also intend to develop a framework to help me plan my routes in an optimal way
 - **Melbourne is defined** as the Vicmap Admin localities (the gazetted suburb boundaries) that intersect a metro bounding box, in `src/melbourne_run/boundaries.py`.
 - **A street graph for route planning** is built from the OpenStreetMap walk network, with hand-edited corrections in `graph_overrides.csv`, in `src/melbourne_run/street_graph.py`.
 - **The progress tracker** counts runs, kilometres, and suburbs visited and remaining, and publishes a map and the numbers to the website (`progress.py`, `run_store.py`, `publish.py`, and the `melbourne-run` command).
-- **Strava sync**: new runs download from Strava into `gpx/` (`all_activity_getter.py`, with a modified copy of `strava2gpx`), and `past_route_plotter.py` maps every run.
+- **Strava download**: new runs download from Strava into `gpx/` (`all_activity_getter.py`, with a modified copy of `strava2gpx`), and `past_route_plotter.py` maps every run.
 - **Not built yet**: pathfinding to the remaining suburbs, and regenerating the tracker unattended.
 
 Run `uv run melbourne-run status` for the current numbers.
