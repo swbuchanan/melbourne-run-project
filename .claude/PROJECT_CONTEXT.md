@@ -110,7 +110,7 @@ Phase 3 consume this CSV rather than re-parsing GPX.
   downloaded but deliberately unused).
 - `MELBOURNE_BBOX = (144.55, -38.15, 145.55, -37.45)` (lon/lat) is the explicit,
   editable definition of metro scope. Within it there are **479 localities**.
-- `load_suburbs(data_dir="data", force_rebuild=False)` reads/creates
+- `load_suburbs(data_dir=paths.DATA_DIR, force_rebuild=False)` reads/creates
   `data/suburbs.geojson` (EPSG:4326, columns `LOCALITY_NAME`,
   `GAZETTED_LOCALITY_NAME`, `geometry`). Names are UPPERCASE, e.g. `"SOUTHBANK"`.
 - `suburb_containing(lat, lon)` → name or None.
@@ -208,7 +208,7 @@ Decisions (don't relitigate without the owner):
   `graph_overrides.csv`.
 - Simple file formats only (GeoJSON, GraphML, CSV); no database, no new
   frameworks. Use libraries already in `pyproject.toml`.
-- New modules take `data_dir` as a parameter defaulting to `Path("data")`.
+- New modules take `data_dir` as a parameter defaulting to `paths.DATA_DIR`.
 - Notebooks stay thin drivers; logic is promoted to `src/` once validated.
 
 Gaps / rough edges worth knowing:
