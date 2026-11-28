@@ -192,7 +192,8 @@ class Strava2GPX:
             resp = await self.session.post(token_endpoint, data=form_data)
             resp.raise_for_status()
         except aiohttp.ClientError as e:
-            logger.exception("HTTP error during token refresh %s", e)  # noqa: TRY401 - keep the existing log message text
+            # TRY401: keep the exception in the message so the log text is unchanged.
+            logger.exception("HTTP error during token refresh %s", e)  # noqa: TRY401
             raise Strava2GPXError("Failed to refresh access token") from e
 
         data = await resp.json()
@@ -242,7 +243,8 @@ class Strava2GPX:
                 f"Failed to fetch activities (status {e.status})"
             ) from e
         except aiohttp.ClientError as e:
-            logger.exception("Network error fetching activities: %s", e)  # noqa: TRY401 - keep the existing log message text
+            # TRY401: keep the exception in the message so the log text is unchanged.
+            logger.exception("Network error fetching activities: %s", e)  # noqa: TRY401
             raise Strava2GPXError("Network error when fetching activities") from e
 
         logger.info("Retrieved %d activities on page %d", len(activities), page)
@@ -277,10 +279,11 @@ class Strava2GPX:
             ) from e
 
         except aiohttp.ClientError as e:
+            # TRY401: keep the exception in the message so the log text is unchanged.
             logger.exception(
                 "Network error fetching streams for activity %d: %s",
                 activity_id,
-                e,  # noqa: TRY401 - keep the existing log message text
+                e,  # noqa: TRY401
             )
             raise Strava2GPXError(
                 f"Network error when fetching data streams for activity {activity_id}"
@@ -321,10 +324,11 @@ class Strava2GPX:
             ) from e
 
         except aiohttp.ClientError as e:
+            # TRY401: keep the exception in the message so the log text is unchanged.
             logger.exception(
                 "Network error when fetching data for activity %d: %s",
                 activity_id,
-                e,  # noqa: TRY401 - keep the existing log message text
+                e,  # noqa: TRY401
             )
             raise Strava2GPXError(
                 f"Network error fetching data for activity {activity_id}"

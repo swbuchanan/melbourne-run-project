@@ -651,7 +651,8 @@ def load_features(_):
                 feature_count=feature_count.value,
             )
 
-        except Exception as error:  # noqa: BLE001 - report any preview failure to the user
+        except Exception as error:  # noqa: BLE001
+            # Deliberately broad: report any preview failure to the user.
             print("\nThe preview could not be loaded:")
             print(f"{type(error).__name__}: {error}")
             return

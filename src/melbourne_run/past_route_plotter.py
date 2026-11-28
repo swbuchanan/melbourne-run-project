@@ -62,7 +62,8 @@ def main():
             if not coords:
                 print(f"No coordinates found in {path}; skipping it.")
                 continue
-        except Exception as error:  # noqa: BLE001 - skip an unreadable file, keep going
+        except Exception as error:  # noqa: BLE001
+            # Deliberately broad: skip an unreadable file, keep going.
             print(f"Could not parse {path}: {error}")
             continue
 
