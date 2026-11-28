@@ -82,7 +82,11 @@ BLANK_ROW_BUG = pytest.mark.xfail(
     ],
 )
 def test_id_survives_a_blank_row_in_the_activity_csv(activity_csv, activity_id):
-    write_activity_csv(activity_csv, [None, activity_id])
+    # Written as text: building it through a DataFrame would itself turn the
+    # column into float64 and round the id before the reader saw it.
+    header = ",".join(past_route_plotter.CSV_COLUMNS)
+    activity_csv.write_text(f"{header}\nno id,,\nactivity,{activity_id},\n")
+    assert f",{activity_id}," in activity_csv.read_text()
 
     ids = all_activity_getter.get_existing_activity_ids()
 
