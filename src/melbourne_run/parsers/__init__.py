@@ -10,6 +10,7 @@ PARSERS = [
     FitGzParser(),
 ]
 
+
 def get_parser_for(path: Path):
     for parser in PARSERS:
         if parser.can_parse(path):

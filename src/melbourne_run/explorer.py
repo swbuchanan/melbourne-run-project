@@ -27,6 +27,7 @@ pd.set_option("display.max_colwidth", 300)
 # XML HELPER FUNCTIONS
 # ============================================================
 
+
 def local_name(tag):
     """
     Remove an XML namespace from a tag.
@@ -96,17 +97,11 @@ def get_metadata_url(feature_type):
 
         # A metadata link is often stored in an xlink:href attribute.
         for attribute_name, attribute_value in element.attrib.items():
-            if (
-                local_name(attribute_name) == "href"
-                and attribute_value
-            ):
+            if local_name(attribute_name) == "href" and attribute_value:
                 return attribute_value.strip()
 
         # Some servers place the URL directly inside the element.
-        if (
-            element.text
-            and element.text.strip().startswith("http")
-        ):
+        if element.text and element.text.strip().startswith("http"):
             return element.text.strip()
 
     return None
@@ -178,6 +173,7 @@ def get_wgs84_bounds(feature_type):
 # DOWNLOAD AND PARSE THE LAYER CATALOGUE
 # ============================================================
 
+
 def fetch_layer_catalogue():
     """
     Download GetCapabilities and convert its layer descriptions
@@ -216,10 +212,7 @@ def fetch_layer_catalogue():
         if not name:
             continue
 
-        title = (
-            direct_child_text(element, "Title")
-            or name
-        )
+        title = direct_child_text(element, "Title") or name
 
         abstract = direct_child_text(
             element,
@@ -247,11 +240,7 @@ def fetch_layer_catalogue():
             "name": name,
             "title": title,
             "abstract": abstract,
-            "keywords": (
-                ", ".join(keywords)
-                if keywords
-                else None
-            ),
+            "keywords": (", ".join(keywords) if keywords else None),
             "default_crs": default_crs,
             "metadata_url": metadata_url,
             "min_lon": None,
@@ -273,17 +262,11 @@ def fetch_layer_catalogue():
     catalogue = pd.DataFrame(records)
 
     if catalogue.empty:
-        raise RuntimeError(
-            "No WFS layers were found in the capabilities document."
-        )
+        raise RuntimeError("No WFS layers were found in the capabilities document.")
 
     catalogue = catalogue.sort_values(
         ["title", "name"],
-        key=lambda column: (
-            column
-            .fillna("")
-            .str.lower()
-        ),
+        key=lambda column: column.fillna("").str.lower(),
     ).reset_index(drop=True)
 
     # Combine fields into one searchable string.
@@ -307,6 +290,7 @@ def fetch_layer_catalogue():
 # ============================================================
 # DOWNLOAD A SMALL PREVIEW OF ONE LAYER
 # ============================================================
+
 
 def load_wfs_preview(
     layer_name,
@@ -369,23 +353,16 @@ print("Downloading the Victorian WFS layer catalogue...")
 
 layers_df = fetch_layer_catalogue()
 
-print(
-    f"Loaded {len(layers_df):,} layer descriptions."
-)
+print(f"Loaded {len(layers_df):,} layer descriptions.")
 
 
 # Save a local copy of the catalogue.
-layers_df.drop(
-    columns="search_text"
-).to_csv(
+layers_df.drop(columns="search_text").to_csv(
     "vic_wfs_layer_catalogue.csv",
     index=False,
 )
 
-print(
-    "Saved the catalogue as "
-    "'vic_wfs_layer_catalogue.csv'."
-)
+print("Saved the catalogue as 'vic_wfs_layer_catalogue.csv'.")
 
 
 # ============================================================
@@ -394,10 +371,7 @@ print(
 
 search_box = widgets.Text(
     value="",
-    placeholder=(
-        "Try: road, water, vegetation, "
-        "planning, geology..."
-    ),
+    placeholder=("Try: road, water, vegetation, planning, geology..."),
     description="Search:",
     layout=widgets.Layout(width="100%"),
 )
@@ -442,6 +416,7 @@ map_output = widgets.Output()
 # WIDGET HELPER FUNCTIONS
 # ============================================================
 
+
 def selected_row():
     """
     Return the catalogue row currently selected in the widget.
@@ -459,56 +434,39 @@ def update_description(*_):
     row = selected_row()
 
     if row is None:
-        description_output.value = (
-            "<p>No layer selected.</p>"
-        )
+        description_output.value = "<p>No layer selected.</p>"
         return
 
     title = html.escape(str(row["title"]))
     name = html.escape(str(row["name"]))
 
-    if (
-        pd.notna(row["abstract"])
-        and str(row["abstract"]).strip()
-    ):
-        abstract_html = html.escape(
-            str(row["abstract"])
-        )
+    if pd.notna(row["abstract"]) and str(row["abstract"]).strip():
+        abstract_html = html.escape(str(row["abstract"]))
     else:
         abstract_html = (
-            "<em>No description is stored in the "
-            "WFS capabilities document.</em>"
+            "<em>No description is stored in the WFS capabilities document.</em>"
         )
 
     if pd.notna(row["default_crs"]):
-        crs = html.escape(
-            str(row["default_crs"])
-        )
+        crs = html.escape(str(row["default_crs"]))
     else:
         crs = "Not stated"
 
     if pd.notna(row["keywords"]):
-        keywords = html.escape(
-            str(row["keywords"])
-        )
+        keywords = html.escape(str(row["keywords"]))
     else:
         keywords = "Not stated"
 
     metadata_link = ""
 
-    if (
-        pd.notna(row["metadata_url"])
-        and str(row["metadata_url"]).strip()
-    ):
+    if pd.notna(row["metadata_url"]) and str(row["metadata_url"]).strip():
         url = html.escape(
             str(row["metadata_url"]),
             quote=True,
         )
 
         metadata_link = (
-            f'<p><a href="{url}" target="_blank">'
-            "Open full metadata record"
-            "</a></p>"
+            f'<p><a href="{url}" target="_blank">Open full metadata record</a></p>'
         )
 
     description_output.value = f"""
@@ -567,16 +525,11 @@ def update_search_results(*_):
     options = []
 
     for index, row in shown.iterrows():
-        label = (
-            f"{row['title']}  "
-            f"[{row['name']}]"
-        )
+        label = f"{row['title']}  [{row['name']}]"
 
         # The visible value is the label.
         # The stored value is the DataFrame row number.
-        options.append(
-            (label, int(index))
-        )
+        options.append((label, int(index)))
 
     layer_select.options = options
 
@@ -593,10 +546,7 @@ def update_search_results(*_):
             "search to narrow the list."
         )
     else:
-        result_count.value = (
-            f"<b>{len(matching):,}</b> "
-            "matching layers."
-        )
+        result_count.value = f"<b>{len(matching):,}</b> matching layers."
 
     update_description()
 
@@ -604,6 +554,7 @@ def update_search_results(*_):
 # ============================================================
 # SHOW THE ADVERTISED COVERAGE RECTANGLE
 # ============================================================
+
 
 def show_coverage(_):
     row = selected_row()
@@ -622,20 +573,11 @@ def show_coverage(_):
             "max_lat",
         ]
 
-        if any(
-            pd.isna(row[column])
-            for column in required_coordinates
-        ):
-            print(
-                "This layer does not advertise "
-                "a WGS84 bounding box."
-            )
+        if any(pd.isna(row[column]) for column in required_coordinates):
+            print("This layer does not advertise a WGS84 bounding box.")
             return
 
-        if (
-            pd.notna(row["abstract"])
-            and str(row["abstract"]).strip()
-        ):
+        if pd.notna(row["abstract"]) and str(row["abstract"]).strip():
             description = str(row["abstract"])
         else:
             description = "No stored description"
@@ -688,6 +630,7 @@ def show_coverage(_):
 # LOAD AND MAP ACTUAL FEATURES
 # ============================================================
 
+
 def load_features(_):
     row = selected_row()
 
@@ -698,10 +641,7 @@ def load_features(_):
             print("Select a layer first.")
             return
 
-        print(
-            f"Loading up to "
-            f"{feature_count.value:,} features from:"
-        )
+        print(f"Loading up to {feature_count.value:,} features from:")
 
         print(row["name"])
 
@@ -712,57 +652,34 @@ def load_features(_):
             )
 
         except Exception as error:  # noqa: BLE001 - report any preview failure to the user
-            print(
-                "\nThe preview could not be loaded:"
-            )
-            print(
-                f"{type(error).__name__}: {error}"
-            )
+            print("\nThe preview could not be loaded:")
+            print(f"{type(error).__name__}: {error}")
             return
 
         if preview.empty:
-            print(
-                "The server returned no features "
-                "for this preview request."
-            )
+            print("The server returned no features for this preview request.")
             return
 
-        print(
-            f"Returned {len(preview):,} records."
-        )
+        print(f"Returned {len(preview):,} records.")
 
         # Some records could have no geometry.
-        mapped = preview[
-            preview.geometry.notna()
-        ].copy()
+        mapped = preview[preview.geometry.notna()].copy()
 
         if not mapped.empty:
             print("\nGeometry types:")
 
-            print(
-                mapped.geometry
-                .geom_type
-                .value_counts()
-                .to_string()
-            )
+            print(mapped.geometry.geom_type.value_counts().to_string())
 
         print("\nFirst ten records:")
 
-        display(
-            preview.head(10)
-        )
+        display(preview.head(10))
 
         if mapped.empty:
-            print(
-                "The returned records do not "
-                "contain mappable geometry."
-            )
+            print("The returned records do not contain mappable geometry.")
             return
 
         non_geometry_columns = [
-            column
-            for column in mapped.columns
-            if column != mapped.geometry.name
+            column for column in mapped.columns if column != mapped.geometry.name
         ]
 
         # Limit popups to the first eight fields so they
@@ -771,23 +688,13 @@ def load_features(_):
 
         preview_map = mapped.explore(
             tiles="OpenStreetMap",
-            tooltip=(
-                popup_columns
-                if popup_columns
-                else False
-            ),
-            popup=(
-                popup_columns
-                if popup_columns
-                else False
-            ),
+            tooltip=(popup_columns if popup_columns else False),
+            popup=(popup_columns if popup_columns else False),
             name=str(row["title"]),
             height=550,
         )
 
-        folium.LayerControl().add_to(
-            preview_map
-        )
+        folium.LayerControl().add_to(preview_map)
 
         display(preview_map)
 
@@ -806,13 +713,9 @@ layer_select.observe(
     names="value",
 )
 
-show_coverage_button.on_click(
-    show_coverage
-)
+show_coverage_button.on_click(show_coverage)
 
-load_features_button.on_click(
-    load_features
-)
+load_features_button.on_click(load_features)
 
 
 # Fill the list before displaying the interface.
@@ -826,9 +729,7 @@ update_search_results()
 display(
     widgets.VBox(
         [
-            widgets.HTML(
-                "<h2>Victorian WFS Layer Browser</h2>"
-            ),
+            widgets.HTML("<h2>Victorian WFS Layer Browser</h2>"),
             search_box,
             result_count,
             layer_select,

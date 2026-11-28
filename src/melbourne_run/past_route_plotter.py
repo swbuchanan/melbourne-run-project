@@ -6,10 +6,10 @@ import pandas as pd
 
 from .parsers import get_parser_for
 
-DIR = Path('gpx')
-HTML_FILE = 'all_routes.html'
-CSV_FILE = 'all_routes.csv'
-CSV_COLUMNS = ['name', 'id', 'coords']
+DIR = Path("gpx")
+HTML_FILE = "all_routes.html"
+CSV_FILE = "all_routes.csv"
+CSV_COLUMNS = ["name", "id", "coords"]
 
 # OpenStreetMap now refuses tile requests that carry no Referer header (the
 # block image says so: "No referer sent. Access denied."). A browser never
@@ -17,8 +17,8 @@ CSV_COLUMNS = ['name', 'id', 'coords']
 # viewed over HTTP for the tiles to load - see serve_hint() below. The referrer
 # policy is the one OSM's tile usage policy asks for; it makes sure the Referer
 # is actually sent once the page *is* served from a URL.
-TILES = 'OpenStreetMap'
-TILES_REFERRER_POLICY = 'strict-origin-when-cross-origin'
+TILES = "OpenStreetMap"
+TILES_REFERRER_POLICY = "strict-origin-when-cross-origin"
 SERVE_PORT = 8000
 
 
@@ -30,16 +30,16 @@ def add_basemap(route_map):
 
 def serve_hint(html_file=HTML_FILE):
     return (
-        f'OSM tiles need a Referer, so open the map over HTTP, not from disk:\n'
-        f'  uv run python -m http.server {SERVE_PORT}\n'
-        f'  then open http://localhost:{SERVE_PORT}/{html_file}'
+        f"OSM tiles need a Referer, so open the map over HTTP, not from disk:\n"
+        f"  uv run python -m http.server {SERVE_PORT}\n"
+        f"  then open http://localhost:{SERVE_PORT}/{html_file}"
     )
 
 
 def route_color(filename):
     """Return a stable, dark-enough colour for a route filename."""
     digest = sha256(filename.encode()).digest()
-    return f'rgb({digest[0] % 96}, {digest[1] % 96}, {160 + digest[2] % 96})'
+    return f"rgb({digest[0] % 96}, {digest[1] % 96}, {160 + digest[2] % 96})"
 
 
 def main():
@@ -60,51 +60,49 @@ def main():
         try:
             coords = parser.parse(path)
             if not coords:
-                print(f'No coordinates found in {path}; skipping it.')
+                print(f"No coordinates found in {path}; skipping it.")
                 continue
         except Exception as error:  # noqa: BLE001 - skip an unreadable file, keep going
-            print(f'Could not parse {path}: {error}')
+            print(f"Could not parse {path}: {error}")
             continue
 
-        routes.append({
-            'name': path.name,
-            'id': path.name,
-            'coords': coords,
-        })
-        print(f'Parsed {path}')
+        routes.append(
+            {
+                "name": path.name,
+                "id": path.name,
+                "coords": coords,
+            }
+        )
+        print(f"Parsed {path}")
 
     if not routes:
-        print(f'No supported routes with coordinates found in {DIR}.')
+        print(f"No supported routes with coordinates found in {DIR}.")
         return
 
-    point_count = sum(len(route['coords']) for route in routes)
-    avg_lat = sum(
-        lat for route in routes for lat, _ in route['coords']
-    ) / point_count
-    avg_lon = sum(
-        lon for route in routes for _, lon in route['coords']
-    ) / point_count
+    point_count = sum(len(route["coords"]) for route in routes)
+    avg_lat = sum(lat for route in routes for lat, _ in route["coords"]) / point_count
+    avg_lon = sum(lon for route in routes for _, lon in route["coords"]) / point_count
     route_map = add_basemap(
         folium.Map(location=(avg_lat, avg_lon), zoom_start=12, tiles=None)
     )
 
     for route in routes:
         folium.PolyLine(
-            route['coords'],
-            color=route_color(route['id']),
+            route["coords"],
+            color=route_color(route["id"]),
             weight=3,
             opacity=0.7,
-            tooltip=route['name'],
+            tooltip=route["name"],
         ).add_to(route_map)
 
     route_map.save(HTML_FILE)
     pd.DataFrame(routes, columns=CSV_COLUMNS).drop_duplicates(
-        subset='id', keep='last'
+        subset="id", keep="last"
     ).to_csv(CSV_FILE, index=False)
 
-    print(f'All routes plotted → {HTML_FILE}')
+    print(f"All routes plotted → {HTML_FILE}")
     print(serve_hint())
-    print(f'All routes saved → {CSV_FILE}')
+    print(f"All routes saved → {CSV_FILE}")
 
 
 if __name__ == "__main__":

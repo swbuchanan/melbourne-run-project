@@ -90,7 +90,7 @@ def _legend_html(max_runs: int) -> str:
         f'<div style="display:flex;align-items:center;gap:.5rem;margin:.15rem 0">'
         f'<span style="width:1rem;height:.75rem;background:{color};'
         f'border:1px solid rgba(0,0,0,.25);border-radius:2px"></span>'
-        f'<span>{label}</span></div>'
+        f"<span>{label}</span></div>"
         for low, _, color, label in RUN_BINS
         if max_runs >= low
     ]
@@ -98,18 +98,18 @@ def _legend_html(max_runs: int) -> str:
         f'<div style="display:flex;align-items:center;gap:.5rem;margin:.15rem 0">'
         f'<span style="width:1rem;height:.75rem;background:{UNVISITED_FILL};'
         f'border:1px solid {UNVISITED_LINE};border-radius:2px"></span>'
-        f'<span>not yet run</span></div>'
+        f"<span>not yet run</span></div>"
     )
     return (
         f'<div style="position:fixed;bottom:1.25rem;left:1.25rem;z-index:9999;'
-        f'background:{SURFACE};color:{INK};border:1px solid {UNVISITED_LINE};'
-        f'border-radius:.3rem;padding:.6rem .75rem;'
-        f'font:13px/1.35 system-ui,-apple-system,sans-serif;'
+        f"background:{SURFACE};color:{INK};border:1px solid {UNVISITED_LINE};"
+        f"border-radius:.3rem;padding:.6rem .75rem;"
+        f"font:13px/1.35 system-ui,-apple-system,sans-serif;"
         f'box-shadow:0 1px 4px rgba(0,0,0,.18)">'
         f'<div style="font-weight:600;margin-bottom:.35rem">Runs through suburb</div>'
         f"{''.join(rows)}"
         f'<div style="margin-top:.4rem;color:{INK_MUTED}">'
-        f'Orange lines are the runs themselves.</div>'
+        f"Orange lines are the runs themselves.</div>"
         f"</div>"
     )
 
@@ -135,9 +135,7 @@ def build_map(
     display["Suburb"] = display[NAME].map(display_name)
     max_runs = int(display["runs"].max() or 0)
 
-    route_map = folium.Map(
-        location=boundaries.HOME_LATLON, zoom_start=12, tiles=None
-    )
+    route_map = folium.Map(location=boundaries.HOME_LATLON, zoom_start=12, tiles=None)
     from .past_route_plotter import add_basemap
 
     add_basemap(route_map)

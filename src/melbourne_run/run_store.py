@@ -89,9 +89,7 @@ def is_in_melbourne(coords) -> bool:
     runs throughout, and a Melbourne-era run can still be somewhere else.
     """
     west, south, east, north = boundaries.MELBOURNE_BBOX
-    return any(
-        south <= lat <= north and west <= lon <= east for lat, lon in coords
-    )
+    return any(south <= lat <= north and west <= lon <= east for lat, lon in coords)
 
 
 def decimate(
@@ -158,9 +156,7 @@ def save(runs: list[Run], path: Path | str = DEFAULT_STORE_PATH) -> Path:
         }
         lines.append("    " + json.dumps(entry, separators=(",", ":")))
 
-    path.write_text(
-        '{\n  "runs": [\n' + ",\n".join(lines) + "\n  ]\n}\n"
-    )
+    path.write_text('{\n  "runs": [\n' + ",\n".join(lines) + "\n  ]\n}\n")
     return path
 
 
