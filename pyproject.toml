@@ -53,3 +53,15 @@ packages = ["src/melbourne_run"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+# Notebook outputs and cell style are handled separately from the package code.
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+# Ruff's default rule set, plus the full families below:
+# I (import sorting), B (bugbear: likely bugs), UP (modern syntax for py312),
+# G (logging format), and BLE (blind except).
+extend-select = ["I", "B", "UP", "G", "BLE"]
