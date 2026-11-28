@@ -1,10 +1,9 @@
 """
 Use the strava2gpx library, which I'm in the process of refactoring a bit,
-to fetch all of my running activities.
+to fetch my running activities.
 
-It gets the files in reverse order (most recent first). get_new_activities
-saves them to gpx files in the repo-root gpx/ directory, while
-get_all_activities still writes them to the current directory.
+It saves each run that is not already downloaded as a GPX file in the
+repo-root ``gpx/`` directory.
 """
 
 import asyncio
@@ -47,37 +46,6 @@ def get_existing_activity_ids():
         existing_activity_ids.update(activities_csv["id"].dropna())
 
     return existing_activity_ids
-
-
-async def get_all_activities():
-    """
-    put in your Strava Api client_id, refresh_token, and client_secret
-    """
-
-    # create an instance of strava2gpx
-    s2g = Strava2GPX(STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET, REFRESH_TOKEN)
-
-    try:
-        # connect to the Strava API
-        await s2g.connect()
-
-        # get a list of all user's Strava activities
-        activities_list = await s2g.get_activities_list()
-        print(activities_list)
-
-        for activity in activities_list:
-            activity_id = activity[1]
-            activity_type = activity[-1].lower()
-            timestamp = activity[-2]
-            if activity_type == "run":
-                try:
-                    await s2g.write_to_gpx(activity_id, f"run_{timestamp}")
-                except Exception:  # noqa: BLE001
-                    # Deliberately broad: skip one failed activity, keep going.
-                    print(f"failed to get activity {activity_id}")
-                    continue
-    finally:
-        await s2g.close()
 
 
 async def get_new_activities():
