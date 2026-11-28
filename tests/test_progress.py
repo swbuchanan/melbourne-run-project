@@ -128,20 +128,6 @@ def test_summary(computed):
     ]
 
 
-NO_SUBURB_BUG = pytest.mark.xfail(
-    strict=True,
-    raises=KeyError,
-    reason=(
-        "Bug: compute() raises KeyError('run') when no trackpoint lands in any "
-        "suburb. The entry-order filter indexes an empty table with an empty "
-        "list, which pandas reads as selecting no columns rather than as an "
-        "empty boolean mask, so sort_values(['run', 'idx']) finds no columns. "
-        "This makes summary()'s 'No Melbourne runs recorded yet.' unreachable."
-    ),
-)
-
-
-@NO_SUBURB_BUG
 def test_empty_store():
     result = progress.compute([], toy_suburbs())
 
@@ -150,7 +136,6 @@ def test_empty_store():
     assert result.suburbs_total == 3
 
 
-@NO_SUBURB_BUG
 def test_runs_that_enter_no_suburb():
     outside = make_run(utc(2026, 11, 1), on_toy_lat(GAP, GAP + 0.005))
 

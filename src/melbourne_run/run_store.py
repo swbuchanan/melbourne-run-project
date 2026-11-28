@@ -168,13 +168,16 @@ def latest_start(runs: list[Run]) -> datetime | None:
 def merge(runs: list[Run], new_runs) -> tuple[list[Run], list[Run]]:
     """Add runs whose id is not already present.
 
-    Returns the merged list and just the runs that were actually added, so
-    callers can report and skip committing when nothing changed.
+    The first copy of an id wins, whether it is already stored or earlier in
+    ``new_runs``. Returns the merged list and just the runs that were actually
+    added, so callers can report and skip committing when nothing changed.
     """
     by_id = {run.id: run for run in runs}
-    added = [run for run in new_runs if run.id not in by_id]
-    for run in added:
-        by_id[run.id] = run
+    added = []
+    for run in new_runs:
+        if run.id not in by_id:
+            by_id[run.id] = run
+            added.append(run)
     return sorted(by_id.values(), key=lambda run: run.start), added
 
 

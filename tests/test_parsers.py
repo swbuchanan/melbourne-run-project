@@ -29,13 +29,16 @@ POINTS = [(-37.8226, 144.9648), (-37.8231, 144.9655), (-37.8240, 144.9671)]
         ("activity.fit", FitParser),
         ("ACTIVITY.FIT", FitParser),
         ("activity.fit.gz", FitGzParser),
+        ("ACTIVITY.FIT.GZ", FitGzParser),
     ],
 )
 def test_parser_is_chosen_by_extension(name, parser_type):
     assert isinstance(get_parser_for(Path(name)), parser_type)
 
 
-@pytest.mark.parametrize("name", ["notes.txt", "activity.tcx", "gpx"])
+@pytest.mark.parametrize(
+    "name", ["notes.txt", "activity.tcx", "gpx", "activity.tcx.gz", "archive.gz"]
+)
 def test_unsupported_extension_raises(name):
     with pytest.raises(ValueError, match="No parser found"):
         get_parser_for(Path(name))
@@ -106,15 +109,6 @@ def test_fit_skips_records_without_a_position(tmp_path):
     assert _parse_fit_handle(path) == _approx(POINTS[:1])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TypeError,
-    reason=(
-        "Bug: FitParser.parse passes the Path straight to fitparse.FitFile, which "
-        "accepts a str or a file object but not a pathlib.Path, so every .fit file "
-        "found by get_parser_for (e.g. in past_route_plotter) fails to parse."
-    ),
-)
 def test_fit_parses_a_path(tmp_path):
     path = write_fit(tmp_path / "activity.fit", _semicircles(POINTS))
 

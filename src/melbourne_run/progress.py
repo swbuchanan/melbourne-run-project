@@ -221,11 +221,18 @@ def compute(
         .min()
         .reset_index()
         .pipe(
+            # An explicit boolean mask: a plain empty list would select no
+            # columns rather than no rows.
             lambda table: table[
-                [
-                    (run, suburb) in cleared
-                    for run, suburb in zip(table["run"], table["suburb"], strict=True)
-                ]
+                np.array(
+                    [
+                        (run, suburb) in cleared
+                        for run, suburb in zip(
+                            table["run"], table["suburb"], strict=True
+                        )
+                    ],
+                    dtype=bool,
+                )
             ]
         )
         .sort_values(["run", "idx"])

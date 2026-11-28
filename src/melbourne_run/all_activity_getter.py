@@ -25,7 +25,9 @@ def get_existing_activity_ids():
     }
 
     try:
-        activities_csv = pd.read_csv(paths.ALL_ROUTES_CSV, usecols=["id"])
+        # Read as text: with a blank cell pandas would infer float64 and
+        # round any id above 2**53 before dropna() could remove the blank.
+        activities_csv = pd.read_csv(paths.ALL_ROUTES_CSV, usecols=["id"], dtype=str)
     except FileNotFoundError:
         routes = [
             {"name": activity_id, "id": activity_id, "coords": None}
@@ -43,7 +45,12 @@ def get_existing_activity_ids():
             f"Could not read {paths.ALL_ROUTES_CSV}: {error}. Using GPX files instead."
         )
     else:
-        existing_activity_ids.update(activities_csv["id"].dropna())
+        ids = activities_csv["id"].dropna()
+        # Type the ids as pandas inference did: an all-integer column gives
+        # ints, anything else (the GPX filenames written today) stays str.
+        if ids.str.fullmatch(r"-?\d+").all():
+            ids = ids.map(int)
+        existing_activity_ids.update(ids)
 
     return existing_activity_ids
 
