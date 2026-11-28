@@ -109,7 +109,9 @@ Phase 3 consume this CSV rather than re-parsing GPX.
   `data/VMADMIN.gdb` (decision recorded in ROADMAP; ABS `SAL_2021` shapefile is
   downloaded but deliberately unused).
 - `MELBOURNE_BBOX = (144.55, -38.15, 145.55, -37.45)` (lon/lat) is the explicit,
-  editable definition of metro scope. Within it there are **479 localities**.
+  editable definition of metro scope: a locality counts when its centroid
+  (computed in EPSG:7855) is inside the box (`select_melbourne`). That gives
+  **446 localities**, frozen in `tracked_data/melbourne_localities.csv`.
 - `load_suburbs(data_dir=paths.DATA_DIR, force_rebuild=False)` reads/creates
   `data/suburbs.geojson` (EPSG:4326, columns `LOCALITY_NAME`,
   `GAZETTED_LOCALITY_NAME`, `geometry`). Names are UPPERCASE, e.g. `"SOUTHBANK"`.
@@ -153,7 +155,7 @@ thing to promote into `src/` (e.g. `map_matching.py`).
 | Path | What | Tracked? |
 |---|---|---|
 | `data/VMADMIN.gdb/` | Vicmap Admin geodatabase, source for suburbs | no (gitignored) |
-| `data/suburbs.geojson` | derived 479-suburb cache, 20 MB | no |
+| `data/suburbs.geojson` | derived suburb cache (446 under the centroid rule), 20 MB | no |
 | `data/street_graph.graphml` | cached OSM walk graph for the 8-suburb set, 20 MB | no |
 | `data/SAL_2021_AUST_GDA2020.*` | ABS suburb boundaries, downloaded, unused | no |
 | `data/localities_polygons/` | Vicmap download order (zip + licence) | no |

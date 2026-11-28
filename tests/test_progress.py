@@ -16,6 +16,7 @@ from builders import (
     on_toy_lat,
     toy_suburbs,
     utc,
+    write_locality_list,
 )
 
 from melbourne_run import boundaries, progress, run_store
@@ -175,7 +176,11 @@ def test_load_publish_suburbs_reads_the_tracked_copy_without_data(tmp_path):
     path = tmp_path / "suburbs_publish.geojson"
     toy_suburbs().to_file(path, driver="GeoJSON")
 
-    suburbs = progress.load_publish_suburbs(path, data_dir=tmp_path / "no-data")
+    localities = write_locality_list(tmp_path / "localities.csv")
+
+    suburbs = progress.load_publish_suburbs(
+        path, data_dir=tmp_path / "no-data", localities_path=localities
+    )
 
     assert list(suburbs[progress.NAME]) == [SUBURB_A, SUBURB_B, SUBURB_C]
 

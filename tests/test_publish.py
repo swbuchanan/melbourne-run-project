@@ -11,6 +11,7 @@ from builders import (
     on_toy_lat,
     toy_suburbs,
     utc,
+    write_locality_list,
 )
 
 from melbourne_run import progress, publish, run_store
@@ -218,11 +219,14 @@ def test_main_writes_both_artefacts(tmp_path, monkeypatch):
     suburbs_path = tracked / "suburbs_publish.geojson"
     run_store.save(RUNS, store_path)
     toy_suburbs().to_file(suburbs_path, driver="GeoJSON")
+    localities_path = write_locality_list(tracked / "melbourne_localities.csv")
     load_runs = run_store.load
     load_suburbs = progress.load_publish_suburbs
     monkeypatch.setattr(run_store, "load", lambda: load_runs(store_path))
     monkeypatch.setattr(
-        progress, "load_publish_suburbs", lambda: load_suburbs(suburbs_path)
+        progress,
+        "load_publish_suburbs",
+        lambda: load_suburbs(suburbs_path, localities_path=localities_path),
     )
 
     map_path, data_path = publish.main(tmp_path / "out")

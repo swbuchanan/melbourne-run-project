@@ -53,18 +53,25 @@ def _haversine_m(lat1, lon1, lat2, lon2):
     return 2 * EARTH_RADIUS_M * np.arcsin(np.sqrt(a))
 
 
-def build_publish_suburbs(data_dir: Path | str = paths.DATA_DIR) -> gpd.GeoDataFrame:
+def build_publish_suburbs(
+    data_dir: Path | str = paths.DATA_DIR,
+    localities_path: Path | str = boundaries.DEFAULT_LOCALITIES_PATH,
+) -> gpd.GeoDataFrame:
     """Simplify the full Vicmap boundaries down to a git-tracked size.
 
     The full ``data/suburbs.geojson`` is 20 MB, which is too big to commit
     and too big to inline into a web page. Simplifying to 20 m and snapping
-    coordinates to ~1.1 m brings all 479 metro suburbs to under a megabyte.
+    coordinates to ~1.1 m brings all 446 metro suburbs to under a megabyte.
     Both tolerances are well inside the GPS noise of the traces being
     classified, so suburb assignment is unaffected except for points within a
     few metres of a boundary - where which suburb "really" applies is already
     arbitrary.
     """
-    suburbs = boundaries.load_suburbs(data_dir)[[NAME, "geometry"]]
+    suburbs = boundaries.load_suburbs(data_dir, localities_path=localities_path)
+    # Checked here as well as in load_suburbs, which skips the check when it
+    # reads its own cache rather than the source geodatabase.
+    boundaries.check_against_list(suburbs, localities_path)
+    suburbs = suburbs[[NAME, "geometry"]]
     simplified = suburbs.to_crs("EPSG:7855")
     simplified.geometry = simplified.geometry.simplify(
         SIMPLIFY_METRES, preserve_topology=True
@@ -80,17 +87,22 @@ def load_publish_suburbs(
     path: Path | str = DEFAULT_SUBURBS_PATH,
     data_dir: Path | str = paths.DATA_DIR,
     force_rebuild: bool = False,
+    localities_path: Path | str = boundaries.DEFAULT_LOCALITIES_PATH,
 ) -> gpd.GeoDataFrame:
     """Load the git-tracked simplified suburb polygons.
 
-    Rebuilds them from ``data/VMADMIN.gdb`` if the tracked file is missing,
-    which only works on a machine that has the source geodatabase.
+    Only the localities named in the frozen list at ``localities_path`` are
+    returned (:func:`boundaries.restrict_to_localities`), so that list, not
+    the polygon file, sets the published total.
+
+    Rebuilds the polygons from ``data/VMADMIN.gdb`` if the tracked file is
+    missing, which only works on a machine that has the source geodatabase.
     """
     path = Path(path)
     if path.exists() and not force_rebuild:
-        return gpd.read_file(path)
+        return boundaries.restrict_to_localities(gpd.read_file(path), localities_path)
 
-    suburbs = build_publish_suburbs(data_dir)
+    suburbs = build_publish_suburbs(data_dir, localities_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     suburbs.to_file(path, driver="GeoJSON", coordinate_precision=5)
     return suburbs
@@ -102,7 +114,7 @@ class Progress:
 
     ``per_run`` has one row per run; ``per_suburb`` has one row for *every*
     metro suburb, including the unvisited ones, which is what the published
-    "22 of 479" figure needs. ``points`` is the per-trackpoint join, kept for
+    "22 of 446" figure needs. ``points`` is the per-trackpoint join, kept for
     drawing maps and for drilling into a single run.
     """
 
