@@ -1,9 +1,9 @@
 # parsers/base.py
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import List, Tuple, Union, BinaryIO
+from typing import BinaryIO
 
-Coords = List[Tuple[float, float]]
+Coords = list[tuple[float, float]]
 
 class RouteParser(ABC):
     @abstractmethod
@@ -12,7 +12,7 @@ class RouteParser(ABC):
         ...
 
     @abstractmethod
-    def parse(self, source: Union[Path, BinaryIO]) -> Coords:
+    def parse(self, source: Path | BinaryIO) -> Coords:
         """
         Read the file (or file‑like) and return a list of (lat, lon) pairs.
         """

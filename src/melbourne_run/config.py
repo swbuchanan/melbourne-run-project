@@ -2,7 +2,6 @@ import os
 
 from dotenv import load_dotenv
 
-
 # Copy variables from the local .env file into os.environ. Existing variables
 # take priority, which is useful when a deployment platform supplies secrets.
 load_dotenv(override=False)

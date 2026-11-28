@@ -6,7 +6,6 @@ import pandas as pd
 
 from .parsers import get_parser_for
 
-
 DIR = Path('gpx')
 HTML_FILE = 'all_routes.html'
 CSV_FILE = 'all_routes.csv'
@@ -63,7 +62,7 @@ def main():
             if not coords:
                 print(f'No coordinates found in {path}; skipping it.')
                 continue
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - skip an unreadable file, keep going
             print(f'Could not parse {path}: {error}')
             continue
 

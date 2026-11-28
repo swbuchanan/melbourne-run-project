@@ -176,7 +176,7 @@ class Strava2GPX:
             resp = await self.session.post(token_endpoint, data=form_data)
             resp.raise_for_status()
         except aiohttp.ClientError as e:
-            logger.error("HTTP error during token refresh %s", e, exc_info=True)
+            logger.exception("HTTP error during token refresh %s", e)  # noqa: TRY401 - keep the existing log message text
             raise Strava2GPXError("Failed to refresh access token") from e
         
         data = await resp.json()
@@ -217,12 +217,12 @@ class Strava2GPX:
             logger.debug("Fetching activities page=%d per_page=%d", page, per_page)
             activities = await self._get_json(url, params=params)
         except aiohttp.ClientResponseError as e:
-            logger.error(
-                "Strava API returned %d for activities: %s", e.status, e.message, exc_info=True
+            logger.exception(
+                "Strava API returned %d for activities: %s", e.status, e.message
             )
             raise Strava2GPXError(f"Failed to fetch activities (status {e.status})") from e
         except aiohttp.ClientError as e:
-            logger.error("Network error fetching activities: %s", e, exc_info=True)
+            logger.exception("Network error fetching activities: %s", e)  # noqa: TRY401 - keep the existing log message text
             raise Strava2GPXError("Network error when fetching activities") from e
 
         logger.info("Retrieved %d activities on page %d", len(activities), page)
@@ -249,18 +249,18 @@ class Strava2GPX:
             return data
 
         except aiohttp.ClientResponseError as e:
-            logger.error(
+            logger.exception(
                 "Strava API error %s for activity %d streams: %s",
-                e.status, activity_id, e.message, exc_info=True
+                e.status, activity_id, e.message
             )
             raise Strava2GPXError(
                 f"Failed to fetch data streams for activity {activity_id} (HTTP {e.status})"
             ) from e
 
         except aiohttp.ClientError as e:
-            logger.error(
+            logger.exception(
                 "Network error fetching streams for activity %d: %s",
-                activity_id, e, exc_info=True
+                activity_id, e  # noqa: TRY401 - keep the existing log message text
             )
             raise Strava2GPXError(
                 f"Network error when fetching data streams for activity {activity_id}"
@@ -290,18 +290,18 @@ class Strava2GPX:
             return data
             
         except aiohttp.ClientResponseError as e:
-            logger.error(
+            logger.exception(
                 "Strava API error %d when fetching activity %d: %s", 
-                e.status, activity_id, e.message, exc_info=True
+                e.status, activity_id, e.message
             )
             raise Strava2GPXError(
                 f"Failed to fetch data for activity {activity_id} (HTTP {e.status})"
             ) from e
 
         except aiohttp.ClientError as e:
-            logger.error(
+            logger.exception(
                 "Network error when fetching data for activity %d: %s", 
-                activity_id, e, exc_info=True
+                activity_id, e  # noqa: TRY401 - keep the existing log message text
             )
             raise Strava2GPXError(
                 f"Network error fetching data for activity {activity_id}"

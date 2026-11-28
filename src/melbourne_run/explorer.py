@@ -6,10 +6,8 @@ import geopandas as gpd
 import ipywidgets as widgets
 import pandas as pd
 import requests
-
 from IPython.display import clear_output, display
 from shapely.geometry import box
-
 
 # ============================================================
 # SETTINGS
@@ -713,7 +711,7 @@ def load_features(_):
                 feature_count=feature_count.value,
             )
 
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - report any preview failure to the user
             print(
                 "\nThe preview could not be loaded:"
             )
