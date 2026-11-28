@@ -8,15 +8,39 @@ Instead, my first goal will be to run in every suburb at least once from my apar
 I have about 3 years to complete this, starting from August 2026.
 I also intend to develop a framework to help me plan my routes in an optimal way that involves a minimum of retraced steps.
 
-My next steps are the following
-- the exact geographic definition of Melbourne,
-- a graph-based map that I can use to plan routes and track my progress,
-    - this should be easy to edit later, since I expect that there will be edges that I need to add/remove based on real-life conditions that aren't reflected in government maps
-- set up a progress tracker that contains information like number of runs and total kilometers run, and how many suburbs I Have hit and how many I have remaining
-- some pathfinding algorithms that can help me find routes for the remaining suburbs
-    - eventually I want to be able to select run distances, and possibly at some point this should integrate public transport info if there are places that are too far to run to
+# Current state
 
+- **Melbourne is defined** as the Vicmap Admin localities (the gazetted suburb boundaries) that intersect a metro bounding box, in `src/melbourne_run/boundaries.py`.
+- **A street graph for route planning** is built from the OpenStreetMap walk network, with hand-edited corrections in `graph_overrides.csv`, in `src/melbourne_run/street_graph.py`.
+- **The progress tracker** counts runs, kilometres, and suburbs visited and remaining, and publishes a map and the numbers to the website (`progress.py`, `run_store.py`, `publish.py`, and the `melbourne-run` command).
+- **Strava sync**: new runs download from Strava into `gpx/` (`all_activity_getter.py`, with a modified copy of `strava2gpx`), and `past_route_plotter.py` maps every run.
+- **Not built yet**: pathfinding to the remaining suburbs, and regenerating the tracker unattended.
 
+Run `uv run melbourne-run status` for the current numbers.
+`ROADMAP.md` has the plan, the status of each phase and a dated progress log.
+
+# Setup
+
+Install [uv](https://docs.astral.sh/uv/), then from the repository root:
+
+```sh
+uv sync
+```
+
+uv installs Python 3.12 (pinned in `.python-version`) if it is not already available, and installs the package and its development tools into `.venv/`.
+The devcontainer in `.devcontainer/` provides Python 3.12 and uv, and runs `uv sync` when it is created.
+
+## Strava credentials
+
+Only fetching runs from Strava needs credentials; everything else works without a `.env`.
+Copy `.env.example` to `.env` at the repository root and fill in:
+
+- `STRAVA_CLIENT_ID`
+- `STRAVA_CLIENT_SECRET`
+- `REFRESH_TOKEN`
+
+Environment variables of the same names take priority over `.env`.
+`.env` is gitignored; never commit it.
 
 # Updating progress
 
@@ -26,11 +50,42 @@ After a run, from the repository root:
 uv run melbourne-run update --site /path/to/swbuchanan.github.io
 ```
 
-That pulls new activities from Strava into `gpx/`, refreshes
-`tracked_data/melbourne_runs.json`, regenerates the published map and figures
-into `publish/`, and copies them into the website checkout. Commit and push the
-website to publish them. Add `--no-fetch` to rebuild without calling Strava, or
-use `uv run melbourne-run status` to just print the current numbers.
+That downloads new Strava runs into `gpx/`, adds the new Melbourne ones to `tracked_data/melbourne_runs.json`, regenerates the published map and numbers into `publish/`, and copies them into the website checkout.
+Commit and push the website to publish them.
+Without `--site`, it prints the command that copies them in.
+
+- `--no-fetch` rebuilds from the GPX files already on disk without calling Strava.
+- `--verbose` lists the GPX files that could not be read.
+- `uv run melbourne-run status` prints the current numbers and changes nothing.
+
+The first fetch on a new machine downloads every run in the Strava account.
+It stops cleanly if it reaches Strava's daily rate limit; run it again the next day to continue.
+
+# Where data lives
+
+| Path | In git | What it holds |
+|---|---|---|
+| `tracked_data/` | yes | The Melbourne runs (`melbourne_runs.json`) and simplified suburb polygons (`suburbs_publish.geojson`): everything the tracker is built from |
+| `graph_overrides.csv` | yes | Hand-edited corrections to the street graph |
+| `gpx/` | no | Every run downloaded from Strava, anywhere in the world; the only copy, so back it up separately |
+| `data/` | no | The Vicmap Admin geodatabase `VMADMIN.gdb` and the caches derived from it, such as `suburbs.geojson` and `street_graph.graphml` |
+| `publish/` | no | The generated map and numbers handed to the website |
+| `cache/` | no | osmnx's cache of OpenStreetMap (Overpass) responses; regenerated on demand |
+
+A fresh clone has only the tracked files, which is enough for `status`, `update --no-fetch` and the tests.
+Rebuilding the suburb boundaries needs Vicmap Admin's `LOCALITY_POLYGON` layer downloaded into `data/VMADMIN.gdb`.
+Building the street graph needs network access to OpenStreetMap.
+
+# Tests and lint
+
+```sh
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+```
+
+None of these need `data/`, `gpx/` or `.env`.
+CI runs all three on every push and pull request, and also checks that the notebooks are stripped.
 
 # Notebooks
 
