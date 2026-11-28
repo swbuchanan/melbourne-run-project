@@ -30,9 +30,9 @@ from pathlib import Path
 
 from shapely.geometry import LineString
 
-from . import boundaries
+from . import boundaries, paths
 
-DEFAULT_STORE_PATH = Path("tracked_data/melbourne_runs.json")
+DEFAULT_STORE_PATH = paths.TRACKED_DATA_DIR / "melbourne_runs.json"
 
 # Six decimals is ~0.1 m at Melbourne's latitude: fine enough that storage
 # rounding does not measurably lengthen a trace.
@@ -179,7 +179,7 @@ def merge(runs: list[Run], new_runs) -> tuple[list[Run], list[Run]]:
 
 
 def bootstrap_from_gpx(
-    gpx_dir: Path | str = Path("gpx"),
+    gpx_dir: Path | str = paths.GPX_DIR,
     path: Path | str = DEFAULT_STORE_PATH,
 ) -> tuple[list[Run], list[Run], list[tuple[str, str]]]:
     """Add every Melbourne run in ``gpx_dir`` to the store and save it.

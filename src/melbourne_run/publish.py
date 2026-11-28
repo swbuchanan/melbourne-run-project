@@ -28,10 +28,10 @@ from zoneinfo import ZoneInfo
 
 import folium
 
-from . import boundaries, run_store
+from . import boundaries, paths, run_store
 from . import progress as progress_module
 
-DEFAULT_OUTPUT_DIR = Path("publish")
+DEFAULT_OUTPUT_DIR = paths.PUBLISH_DIR
 MAP_FILENAME = "melbourne_progress.html"
 DATA_FILENAME = "melbourne_progress.json"
 

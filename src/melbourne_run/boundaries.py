@@ -12,6 +12,8 @@ from pathlib import Path
 import geopandas as gpd
 from shapely.geometry import Point
 
+from . import paths
+
 # Approximate metropolitan Melbourne bounding box (lon/lat, EPSG:4326).
 # Edit this if the project's definition of "Melbourne" changes.
 MELBOURNE_BBOX = (
@@ -27,7 +29,6 @@ SUBURB_NAME_COLUMN = "LOCALITY_NAME"
 # to somewhere" in this project is measured from here.
 HOME_LATLON = (-37.8226, 144.9648)
 
-DEFAULT_DATA_DIR = Path("data")
 SUBURBS_FILENAME = "suburbs.geojson"
 SOURCE_GDB_FILENAME = "VMADMIN.gdb"
 
@@ -51,7 +52,7 @@ def _build_suburbs(data_dir: Path) -> gpd.GeoDataFrame:
 
 
 def load_suburbs(
-    data_dir: Path | str = DEFAULT_DATA_DIR, force_rebuild: bool = False
+    data_dir: Path | str = paths.DATA_DIR, force_rebuild: bool = False
 ) -> gpd.GeoDataFrame:
     """Load Melbourne suburb boundary polygons.
 
@@ -75,7 +76,7 @@ def suburb_containing(
     lat: float,
     lon: float,
     suburbs: gpd.GeoDataFrame | None = None,
-    data_dir: Path | str = DEFAULT_DATA_DIR,
+    data_dir: Path | str = paths.DATA_DIR,
 ) -> str | None:
     """Return the name of the suburb containing (lat, lon), or None."""
     if suburbs is None:
@@ -90,4 +91,4 @@ def suburb_containing(
 
 if __name__ == "__main__":
     suburbs = load_suburbs(force_rebuild=True)
-    print(f"Loaded {len(suburbs):,} suburbs -> data/{SUBURBS_FILENAME}")
+    print(f"Loaded {len(suburbs):,} suburbs -> {paths.DATA_DIR / SUBURBS_FILENAME}")

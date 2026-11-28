@@ -87,7 +87,8 @@ gitignored. Never print or commit its values.
 keeps type == "run", skips any whose filename `run_<start_date>.gpx` already
 exists in `gpx/` or `all_routes.csv`, and writes new ones via
 `Strava2GPX.write_to_gpx`. It stops cleanly on `StravaDailyRateLimitError`.
-Scripts assume CWD is the repo root (relative paths `gpx/`, `all_routes.csv`).
+Default paths (`gpx/`, `all_routes.csv`) come from `melbourne_run/paths.py`,
+anchored to the repo root, so scripts work from any CWD.
 
 The vendored `strava2gpx` differs from upstream: it reuses one aiohttp session,
 parses Strava's rate-limit headers, waits out the 15-minute window, and raises
@@ -174,7 +175,7 @@ filter by location, not by date.
 ## 6. Notebooks
 
 All notebooks start with a cell that walks up to the dir containing
-`pyproject.toml` and `os.chdir`s there, so module relative paths work.
+`pyproject.toml` and `os.chdir`s there, so the notebooks' own relative paths work.
 
 - `sync_and_map_runs.ipynb` — the operational one: `await get_new_activities()`
   then `past_route_plotter.main()` and display the HTML. Needs `.env`.
@@ -222,10 +223,10 @@ Gaps / rough edges worth knowing:
   the same).
 - `all_routes.csv` stores coords as a Python repr string; consumers need
   `ast.literal_eval`, not `json.loads`.
-- `osmnx` caching: `street_graph.py` does not set `ox.settings.use_cache`; the
-  `cache/` directory is populated because osmnx caches by default to
-  `./cache` relative to CWD. Running from `notebooks/` creates
-  `notebooks/cache/`.
+- `osmnx` caching: `street_graph.py` sets `ox.settings.cache_folder` to the
+  repo-root `cache/` (from `paths.py`). osmnx used outside `street_graph`
+  still caches to `./cache` relative to CWD, so running from `notebooks/`
+  can create `notebooks/cache/`.
 - The street graph only covers 8 inner suburbs; growing to the full metro area
   will be a large single Overpass fetch and the all-or-nothing cache means any
   list change refetches everything.
