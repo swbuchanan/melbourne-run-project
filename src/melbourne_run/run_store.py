@@ -204,7 +204,8 @@ def bootstrap_from_gpx(
             continue
         try:
             coords = get_parser_for(gpx_path).parse(gpx_path)
-        except Exception as error:  # noqa: BLE001 - skip an unreadable GPX, keep going
+        except Exception as error:  # noqa: BLE001
+            # Deliberately broad: skip an unreadable GPX, keep going.
             skipped.append((gpx_path.name, str(error)))
             continue
         if not coords:

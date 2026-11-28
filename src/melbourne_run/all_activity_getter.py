@@ -72,7 +72,8 @@ async def get_all_activities():
             if activity_type == "run":
                 try:
                     await s2g.write_to_gpx(activity_id, f"run_{timestamp}")
-                except Exception:  # noqa: BLE001 - skip one failed activity, keep going
+                except Exception:  # noqa: BLE001
+                    # Deliberately broad: skip one failed activity, keep going.
                     print(f"failed to get activity {activity_id}")
                     continue
     finally:
@@ -110,7 +111,8 @@ async def get_new_activities():
                 print(error)
                 print("Stopping without requesting any more activities.")
                 break
-            except Exception as error:  # noqa: BLE001 - skip one bad activity, keep going
+            except Exception as error:  # noqa: BLE001
+                # Deliberately broad: skip one bad activity, keep going.
                 print(f"Failed to get activity {activity_id}: {error}")
                 continue
 

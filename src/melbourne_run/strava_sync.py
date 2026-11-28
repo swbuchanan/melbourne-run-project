@@ -116,7 +116,8 @@ async def sync(
             except StravaDailyRateLimitError as error:
                 print(f"{error}\nStopping; the runs fetched so far are kept.")
                 break
-            except Exception as error:  # noqa: BLE001 - skip one bad activity, keep going
+            except Exception as error:  # noqa: BLE001
+                # Deliberately broad: skip one bad activity, keep going.
                 print(f"Skipping {run_id}: {error}")
                 continue
             if not coords or not run_store.is_in_melbourne(coords):
