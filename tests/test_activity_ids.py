@@ -93,6 +93,14 @@ def test_gpx_filename_ids_stay_strings(activity_csv):
     assert all_activity_getter.get_existing_activity_ids() == {filename}
 
 
+@pytest.mark.parametrize("rows", ["", "no id,,\n"], ids=["header-only", "all-blank"])
+def test_activity_csv_without_ids_gives_no_ids(activity_csv, rows):
+    header = ",".join(past_route_plotter.CSV_COLUMNS)
+    activity_csv.write_text(f"{header}\n{rows}")
+
+    assert all_activity_getter.get_existing_activity_ids() == set()
+
+
 # --- Run store ---------------------------------------------------------------
 
 
