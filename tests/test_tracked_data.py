@@ -13,6 +13,7 @@ from builders import (
     TRACKED_RUNS,
     TRACKED_SUBURBS,
     haversine_m,
+    home_leaks,
     route_lines,
     route_points,
 )
@@ -101,6 +102,20 @@ def test_published_routes_stay_clear_of_home(runs, computed):
         SUBURBS_VISITED,
         SUBURBS_TOTAL,
     )
+
+
+def test_published_artefacts_never_give_away_home(runs, computed, tmp_path):
+    route_map = publish.build_map(
+        computed, runs, progress.load_publish_suburbs(TRACKED_SUBURBS)
+    )
+    map_path = tmp_path / publish.MAP_FILENAME
+    route_map.save(str(map_path))
+    publish._finalise_html(map_path)
+    data = json.dumps(publish.build_data(computed))
+
+    home = boundaries.HOME_LATLON
+    assert home_leaks(map_path.read_text(), home) == []
+    assert home_leaks(data, home) == []
 
 
 def test_store_round_trips_byte_for_byte(runs, tmp_path):

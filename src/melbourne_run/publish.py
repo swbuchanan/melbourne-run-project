@@ -16,7 +16,9 @@ The routes are trimmed around home before they are drawn
 (:func:`trim_around`): every stretch of a trace within
 :data:`PRIVACY_RADIUS_METRES` of :data:`boundaries.HOME_LATLON` is cut out,
 because most runs start and finish there. Only the drawing is trimmed; the
-stored runs and every number on the page still use the full traces.
+stored runs and every number on the page still use the full traces. For the
+same reason nothing else on the page is placed by home: there is no home
+marker, and the map opens fitted to the drawn routes (:func:`_view_bounds`).
 
 Colour follows the project's published palette: run count is a magnitude, so
 it gets one blue hue stepped light-to-dark, with unvisited suburbs in a
@@ -64,10 +66,13 @@ RUN_BINS = [
 UNVISITED_FILL = "#d7d5cf"
 UNVISITED_LINE = "#b5b3ad"
 ROUTE_COLOR = "#eb6834"
-HOME_COLOR = "#0d366b"
 INK = "#0b0b0b"
 INK_MUTED = "#52514e"
 SURFACE = "#fcfcfb"
+
+# Screen pixels kept clear around the routes when the map opens, so no route
+# runs right up to the frame.
+VIEW_PADDING_PX = 24
 
 # How many of the most recent runs the published data file carries.
 RECENT_RUNS = 8
@@ -204,6 +209,23 @@ def trim_around(
     return pieces
 
 
+def _view_bounds(routes, visited, suburbs) -> list[list[float]]:
+    """The ``[[south, west], [north, east]]`` box the published map opens on.
+
+    The drawn route pieces when there are any, so the view frames what is on
+    the map; otherwise the visited suburbs; otherwise every suburb. Never home
+    itself, which the routes are trimmed to keep off the page.
+    """
+    points = [point for piece in routes for point in piece]
+    if points:
+        lats, lons = np.asarray(points, dtype=float).T
+        south, west, north, east = lats.min(), lons.min(), lats.max(), lons.max()
+    else:
+        frame = visited if not visited.empty else suburbs
+        west, south, east, north = frame.total_bounds
+    return [[float(south), float(west)], [float(north), float(east)]]
+
+
 def build_map(
     progress: progress_module.Progress,
     runs: list[run_store.Run],
@@ -212,7 +234,8 @@ def build_map(
     """The published map: suburb coverage underneath, routes on top.
 
     Routes are drawn trimmed around home (:func:`trim_around`); their
-    tooltips still give each run's full distance.
+    tooltips still give each run's full distance. The view is fitted to what
+    is drawn (:func:`_view_bounds`), so home appears nowhere in the output.
     """
     display = suburbs[[NAME, "geometry"]].to_crs("EPSG:7855")
     display.geometry = display.geometry.simplify(
@@ -229,7 +252,20 @@ def build_map(
     display["Suburb"] = display[NAME].map(display_name)
     max_runs = int(display["runs"].max() or 0)
 
-    route_map = folium.Map(location=boundaries.HOME_LATLON, zoom_start=12, tiles=None)
+    km_by_run = dict(zip(progress.per_run["run"], progress.per_run["km"], strict=True))
+    trimmed = [(run, trim_around(run.coords)) for run in runs]
+    trimmed = [(run, pieces) for run, pieces in trimmed if pieces]
+    bounds = _view_bounds(
+        [piece for _, pieces in trimmed for piece in pieces],
+        display[display["runs"] > 0],
+        display,
+    )
+    (south, west), (north, east) = bounds
+
+    # Folium needs an initial centre; fit_bounds below sets the real view.
+    route_map = folium.Map(
+        location=((south + north) / 2, (west + east) / 2), zoom_start=12, tiles=None
+    )
     from .past_route_plotter import add_basemap
 
     add_basemap(route_map)
@@ -264,12 +300,8 @@ def build_map(
         smooth_factor=0.5,
     ).add_to(route_map)
 
-    km_by_run = dict(zip(progress.per_run["run"], progress.per_run["km"], strict=True))
     routes = folium.FeatureGroup(name="Runs", show=True).add_to(route_map)
-    for run in runs:
-        pieces = trim_around(run.coords)
-        if not pieces:
-            continue
+    for run, pieces in trimmed:
         local = run.start.astimezone(LOCAL_TZ)
         folium.PolyLine(
             pieces,
@@ -279,24 +311,10 @@ def build_map(
             tooltip=f"{local:%a %d %b %Y} - {km_by_run.get(run.id, 0):.1f} km",
         ).add_to(routes)
 
-    folium.CircleMarker(
-        boundaries.HOME_LATLON,
-        radius=5,
-        color=SURFACE,
-        weight=2,
-        fill=True,
-        fill_color=HOME_COLOR,
-        fill_opacity=1,
-        tooltip="Home (Southbank)",
-    ).add_to(route_map)
-
     folium.LayerControl(collapsed=True).add_to(route_map)
     route_map.get_root().html.add_child(folium.Element(_legend_html(max_runs)))
 
-    visited = display[display["runs"] > 0]
-    if not visited.empty:
-        west, south, east, north = visited.total_bounds
-        route_map.fit_bounds([[south, west], [north, east]])
+    route_map.fit_bounds(bounds, padding=(VIEW_PADDING_PX, VIEW_PADDING_PX))
 
     return route_map
 

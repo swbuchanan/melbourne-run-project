@@ -6,6 +6,7 @@ They are built in code rather than checked in, because ``.gitignore`` ignores
 
 import gzip
 import math
+import re
 import struct
 from datetime import UTC, datetime
 from pathlib import Path
@@ -75,15 +76,20 @@ def on_toy_lat(*lons: float) -> list[tuple[float, float]]:
     return [(TOY_LAT, lon) for lon in lons]
 
 
-def route_lines(route_map: folium.Map) -> list[folium.PolyLine]:
-    """Every PolyLine on ``route_map``, however deeply it is nested."""
+def elements_of(route_map: folium.Map, kind: type) -> list:
+    """Every element of type ``kind`` on ``route_map``, however deeply nested."""
     found, stack = [], [route_map]
     while stack:
         element = stack.pop()
-        if isinstance(element, folium.PolyLine):
+        if isinstance(element, kind):
             found.append(element)
         stack.extend(element._children.values())
     return found
+
+
+def route_lines(route_map: folium.Map) -> list[folium.PolyLine]:
+    """Every PolyLine on ``route_map``, however deeply it is nested."""
+    return elements_of(route_map, folium.PolyLine)
 
 
 def route_points(route_map: folium.Map) -> list[tuple[float, float]]:
@@ -94,6 +100,31 @@ def route_points(route_map: folium.Map) -> list[tuple[float, float]]:
         for piece in line.locations
         for point in piece
     ]
+
+
+# Two numbers separated by a comma, as a coordinate pair is written in JSON and
+# JavaScript. The lookahead finds overlapping pairs, so every adjacent two in a
+# list of coordinates is tried.
+_NUMBER_PAIR = re.compile(r"(?=(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+))")
+
+
+def home_leaks(text: str, home: tuple[float, float]) -> list[str]:
+    """Ways ``text``, a published artefact, gives away ``home``.
+
+    The coordinates written as a pair in any number format (``-37.8226``,
+    ``-37.82260``) and either order, (lat, lon) as folium writes them or
+    (lon, lat) as GeoJSON does; or the word "Home" from a marker's label.
+    A lone coordinate is not a leak: real traces can share home's latitude
+    kilometres away.
+    """
+    lat, lon = home
+    pairs = {(float(a), float(b)) for a, b in _NUMBER_PAIR.findall(text)}
+    leaks = [
+        f"coordinates {pair}" for pair in [(lat, lon), (lon, lat)] if pair in pairs
+    ]
+    if "Home" in text:
+        leaks.append('the word "Home"')
+    return leaks
 
 
 # --- GPX -------------------------------------------------------------------
