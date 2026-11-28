@@ -5,11 +5,15 @@ import json
 import math
 from datetime import datetime
 
+import folium
 import pytest
 from builders import (
     IN_A,
     IN_B,
+    TOY_LAT,
+    elements_of,
     haversine_m,
+    home_leaks,
     on_toy_lat,
     route_lines,
     route_points,
@@ -32,6 +36,23 @@ RUNS = [
     make_run(utc(2026, 11, 3, 20), on_toy_lat(*IN_A, *IN_B)),
     make_run(utc(2026, 11, 5, 20), on_toy_lat(*IN_B)),
 ]
+
+
+def run_from_home(start) -> Run:
+    """A run straight from home out to suburb A, about 300 m per trackpoint.
+
+    Trimming keeps the far end, so its piece is drawn, but none of it is near
+    home: the case a home marker or a home-centred view would give away.
+    """
+    (home_lat, home_lon), steps = boundaries.HOME_LATLON, 30
+    out = [
+        (
+            home_lat + (TOY_LAT - home_lat) * step / steps,
+            home_lon + (IN_A[0] - home_lon) * step / steps,
+        )
+        for step in range(steps + 1)
+    ]
+    return make_run(start, out + on_toy_lat(*IN_A))
 
 
 @pytest.fixture
@@ -277,6 +298,62 @@ def test_build_map_draws_trimmed_routes_and_skips_ones_left_empty():
     )
 
 
+# Bounds below are flat (south, west, north, east) tuples, which
+# pytest.approx can compare.
+
+
+def fitted_bounds(route_map):
+    (fit,) = elements_of(route_map, folium.FitBounds)
+    (south, west), (north, east) = fit.bounds
+    return (south, west, north, east)
+
+
+def drawn_bounds(route_map):
+    lats, lons = zip(*route_points(route_map), strict=True)
+    return (min(lats), min(lons), max(lats), max(lons))
+
+
+def test_build_map_frames_the_drawn_routes_and_marks_nothing():
+    runs = [*RUNS, run_from_home(utc(2026, 11, 7, 20))]
+
+    route_map = publish.build_map(
+        progress.compute(runs, toy_suburbs()), runs, toy_suburbs()
+    )
+
+    assert len(route_lines(route_map)) == len(runs)
+    assert fitted_bounds(route_map) == drawn_bounds(route_map)
+    south, west, north, east = fitted_bounds(route_map)
+    assert route_map.location == [(south + north) / 2, (west + east) / 2]
+    assert elements_of(route_map, folium.Marker) == []
+    assert elements_of(route_map, folium.CircleMarker) == []
+
+
+def suburb_bounds(*rows):
+    west, south, east, north = toy_suburbs().iloc[list(rows)].total_bounds
+    return (south, west, north, east)
+
+
+def test_build_map_with_nothing_drawn_frames_the_visited_suburbs():
+    # A single trackpoint visits suburb A but is too short to draw.
+    runs = [make_run(utc(2026, 11, 1, 20), on_toy_lat(IN_A[0]))]
+
+    route_map = publish.build_map(
+        progress.compute(runs, toy_suburbs()), runs, toy_suburbs()
+    )
+
+    assert route_lines(route_map) == []
+    assert fitted_bounds(route_map) == pytest.approx(suburb_bounds(0))
+
+
+def test_build_map_of_no_runs_frames_every_suburb():
+    route_map = publish.build_map(
+        progress.compute([], toy_suburbs()), [], toy_suburbs()
+    )
+
+    assert route_lines(route_map) == []
+    assert fitted_bounds(route_map) == pytest.approx(suburb_bounds(0, 1, 2))
+
+
 def test_finalise_html(tmp_path):
     path = tmp_path / "map.html"
     path.write_text(
@@ -315,11 +392,12 @@ def test_build_map_renders_offline(computed, tmp_path):
 
     assert "Mckinnon" not in html and "McKinnon" in html
     assert publish.ROUTE_COLOR in html
-    assert "Home (Southbank)" in html
+    assert home_leaks(html, boundaries.HOME_LATLON) == []
     assert html.rstrip().endswith("</body>\n</html>")
 
 
-def test_main_writes_both_artefacts(tmp_path, monkeypatch):
+def publish_runs(runs, tmp_path, monkeypatch):
+    """Run publish.main() on ``runs`` and the toy suburbs; its two output paths."""
     # main() loads the tracked inputs through the loaders' default paths. Those
     # defaults are bound when run_store and progress are imported, so patching
     # melbourne_run.paths cannot reach them: swap in zero-argument loaders that
@@ -328,7 +406,7 @@ def test_main_writes_both_artefacts(tmp_path, monkeypatch):
     tracked.mkdir()
     store_path = tracked / "melbourne_runs.json"
     suburbs_path = tracked / "suburbs_publish.geojson"
-    run_store.save(RUNS, store_path)
+    run_store.save(runs, store_path)
     toy_suburbs().to_file(suburbs_path, driver="GeoJSON")
     localities_path = write_locality_list(tracked / "melbourne_localities.csv")
     load_runs = run_store.load
@@ -339,11 +417,23 @@ def test_main_writes_both_artefacts(tmp_path, monkeypatch):
         "load_publish_suburbs",
         lambda: load_suburbs(suburbs_path, localities_path=localities_path),
     )
+    return publish.main(tmp_path / "out")
 
-    map_path, data_path = publish.main(tmp_path / "out")
+
+def test_main_writes_both_artefacts(tmp_path, monkeypatch):
+    map_path, data_path = publish_runs(RUNS, tmp_path, monkeypatch)
 
     assert map_path == tmp_path / "out" / publish.MAP_FILENAME
     assert data_path == tmp_path / "out" / publish.DATA_FILENAME
     assert "<title>" in map_path.read_text()
     data = json.loads(data_path.read_text())
     assert (data["runs"], data["suburbs_visited"], data["suburbs_total"]) == (3, 2, 3)
+
+
+def test_published_artefacts_never_give_away_home(tmp_path, monkeypatch):
+    runs = [*RUNS, run_from_home(utc(2026, 11, 7, 20))]
+
+    paths = publish_runs(runs, tmp_path, monkeypatch)
+
+    for path in paths:
+        assert home_leaks(path.read_text(), boundaries.HOME_LATLON) == [], path.name
