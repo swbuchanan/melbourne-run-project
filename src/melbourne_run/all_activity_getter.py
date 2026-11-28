@@ -2,47 +2,47 @@
 Use the strava2gpx library, which I'm in the process of refactoring a bit,
 to fetch all of my running activities.
 
-It gets the files in reverse order (most recent first), and saves them
-to gpx files in the current directory.
+It gets the files in reverse order (most recent first). get_new_activities
+saves them to gpx files in the repo-root gpx/ directory, while
+get_all_activities still writes them to the current directory.
 """
 
 import asyncio
-from pathlib import Path
 
 import pandas as pd
 
+from . import paths
 from .config import REFRESH_TOKEN, STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET
 from .strava2gpx import (
     Strava2GPX,
     StravaDailyRateLimitError,
 )
 
-CSV_FILE = "all_routes.csv"
-GPX_DIR = Path("gpx")
-
 
 def get_existing_activity_ids():
     """Find downloaded activities even when the route CSV does not exist."""
     existing_activity_ids = {
-        path.name for path in GPX_DIR.glob("run_*.gpx") if path.is_file()
+        path.name for path in paths.GPX_DIR.glob("run_*.gpx") if path.is_file()
     }
 
     try:
-        activities_csv = pd.read_csv(CSV_FILE, usecols=["id"])
+        activities_csv = pd.read_csv(paths.ALL_ROUTES_CSV, usecols=["id"])
     except FileNotFoundError:
         routes = [
             {"name": activity_id, "id": activity_id, "coords": None}
             for activity_id in sorted(existing_activity_ids)
         ]
         pd.DataFrame(routes, columns=["name", "id", "coords"]).to_csv(
-            CSV_FILE, index=False
+            paths.ALL_ROUTES_CSV, index=False
         )
         print(
-            f"{CSV_FILE} did not exist, so it was created with "
+            f"{paths.ALL_ROUTES_CSV} did not exist, so it was created with "
             f"{len(routes)} existing GPX activities."
         )
     except (pd.errors.EmptyDataError, pd.errors.ParserError, ValueError) as error:
-        print(f"Could not read {CSV_FILE}: {error}. Using GPX files instead.")
+        print(
+            f"Could not read {paths.ALL_ROUTES_CSV}: {error}. Using GPX files instead."
+        )
     else:
         existing_activity_ids.update(activities_csv["id"].dropna())
 
@@ -91,7 +91,7 @@ async def get_new_activities():
         await s2g.connect()
         activities_list = await s2g.get_activities_list()
         existing_activity_ids = get_existing_activity_ids()
-        GPX_DIR.mkdir(exist_ok=True)
+        paths.GPX_DIR.mkdir(exist_ok=True)
         num_new_activities = 0
 
         for activity in activities_list:
@@ -105,7 +105,7 @@ async def get_new_activities():
 
             print(f"New activity {activity_filename} found")
             try:
-                output = GPX_DIR / f"run_{timestamp}"
+                output = paths.GPX_DIR / f"run_{timestamp}"
                 await s2g.write_to_gpx(activity_id, output)
             except StravaDailyRateLimitError as error:
                 print(error)

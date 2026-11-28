@@ -37,11 +37,11 @@ The plan below promotes the notebook exploration into `src/melbourne_run/` modul
 
 Promote notebook logic into real modules so notebooks become thin drivers (matching the pattern `sync_and_map_runs.ipynb` already uses for ingestion):
 - New `src/melbourne_run/boundaries.py` and `src/melbourne_run/street_graph.py` will absorb the relevant cells from `data_retrieval.ipynb` (done; the notebook has since been removed).
-- Any new module that touches `data/` takes a `data_dir` parameter defaulting to `Path("data")` — never hardcode paths, since `data/` is gitignored/re-downloadable.
+- Any new module that touches `data/` takes a `data_dir` parameter defaulting to `paths.DATA_DIR` (the repo-root `data/`, from `src/melbourne_run/paths.py`) — never hardcode paths, since `data/` is gitignored/re-downloadable.
 
 ## Phase 1 — Geographic definition of Melbourne
 
-**Deliverable:** `src/melbourne_run/boundaries.py` with `load_suburbs(data_dir="data") -> geopandas.GeoDataFrame` and `suburb_containing(lat, lon) -> str | None`, backed by a canonical `data/suburbs.geojson` (EPSG:4326, one polygon per suburb, generated once from `VMADMIN.gdb`).
+**Deliverable:** `src/melbourne_run/boundaries.py` with `load_suburbs(data_dir=paths.DATA_DIR) -> geopandas.GeoDataFrame` and `suburb_containing(lat, lon) -> str | None`, backed by a canonical `data/suburbs.geojson` (EPSG:4326, one polygon per suburb, generated once from `VMADMIN.gdb`).
 
 **Reuse:** the existing `VMADMIN.gdb` load + EPSG:7855→4326 reprojection + metro-bbox filter from `data_retrieval.ipynb` cells 4–5 (now in `boundaries.py`; the notebook has since been removed).
 

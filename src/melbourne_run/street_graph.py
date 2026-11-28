@@ -26,7 +26,11 @@ import networkx as nx
 import osmnx as ox
 import pandas as pd
 
-from . import boundaries
+from . import boundaries, paths
+
+# Set before any osmnx call, so the cache is shared whatever the current
+# directory is, instead of landing in a new cache/ next to each caller.
+ox.settings.cache_folder = paths.OSMNX_CACHE_DIR
 
 # osmnx's "walk" network already excludes motorways/trunk roads and keeps
 # everything a pedestrian can legally use - residential and tertiary streets,
@@ -42,9 +46,9 @@ NETWORK_TYPE = "walk"
 UNION_BUFFER_METERS = 75
 PROJECTED_CRS = "EPSG:7855"  # GDA2020 / MGA zone 55 - metres, suits Melbourne.
 
-DEFAULT_DATA_DIR = Path("data")
 GRAPHML_FILENAME = "street_graph.graphml"
-DEFAULT_OVERRIDES_PATH = Path("graph_overrides.csv")
+# The notebooks append rows through this name.
+DEFAULT_OVERRIDES_PATH = paths.GRAPH_OVERRIDES_CSV
 
 OVERRIDE_COLUMNS = ["action", "node_a", "node_b", "lat", "lon", "reason", "date"]
 REMOVE_ACTIONS = {"remove_edge", "close_path"}
@@ -202,7 +206,7 @@ def _cached_suburb_set(graph: nx.MultiDiGraph) -> list[str]:
 
 def fetch_base_graph(
     suburbs: list[str],
-    data_dir: Path | str = DEFAULT_DATA_DIR,
+    data_dir: Path | str = paths.DATA_DIR,
 ) -> nx.MultiDiGraph:
     """Return the walk network covering ``suburbs`` as a single combined fetch.
 
@@ -396,7 +400,7 @@ def _report_dropped_components(dropped: list[dict]) -> None:
 
 def build_graph(
     suburbs: list[str],
-    data_dir: Path | str = DEFAULT_DATA_DIR,
+    data_dir: Path | str = paths.DATA_DIR,
     overrides_path: Path | str = DEFAULT_OVERRIDES_PATH,
 ) -> nx.MultiDiGraph:
     """Base OSM graph for ``suburbs`` plus hand-edited overrides - the graph Phases 3-4 use.

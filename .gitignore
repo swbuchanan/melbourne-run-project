@@ -18,10 +18,12 @@ wheels/
 # Raw GIS source data (large, re-downloadable) and caches
 data/
 notebooks/cache/
-# osmnx writes Overpass responses here. These were tracked once; one of them
-# is 150 MB, over GitHub's 100 MB per-file limit, so the repository could not
-# be pushed until they were untracked. They are regenerable - osmnx refetches
-# whatever is missing - so they must stay out of git.
+# osmnx writes Overpass responses to the repo-root cache/; street_graph.py
+# sets that folder, and notebooks/cache/ dates from before it did. These were
+# tracked once; one of them is 150 MB, over GitHub's 100 MB per-file limit, so
+# the repository could not be pushed until they were untracked. They are
+# regenerable - osmnx refetches whatever is missing - so they must stay out of
+# git.
 cache/
 
 # Personal run history (large, not re-downloadable; back up separately)

@@ -26,10 +26,10 @@ import numpy as np
 import pandas as pd
 import shapely
 
-from . import boundaries, run_store
+from . import boundaries, paths, run_store
 
-DEFAULT_SUBURBS_PATH = Path("tracked_data/suburbs_publish.geojson")
-DEFAULT_PROGRESS_CSV = Path("data/progress.csv")
+DEFAULT_SUBURBS_PATH = paths.TRACKED_DATA_DIR / "suburbs_publish.geojson"
+DEFAULT_PROGRESS_CSV = paths.DATA_DIR / "progress.csv"
 
 NAME = boundaries.SUBURB_NAME_COLUMN
 
@@ -53,7 +53,7 @@ def _haversine_m(lat1, lon1, lat2, lon2):
     return 2 * EARTH_RADIUS_M * np.arcsin(np.sqrt(a))
 
 
-def build_publish_suburbs(data_dir: Path | str = "data") -> gpd.GeoDataFrame:
+def build_publish_suburbs(data_dir: Path | str = paths.DATA_DIR) -> gpd.GeoDataFrame:
     """Simplify the full Vicmap boundaries down to a git-tracked size.
 
     The full ``data/suburbs.geojson`` is 20 MB, which is too big to commit
@@ -78,7 +78,7 @@ def build_publish_suburbs(data_dir: Path | str = "data") -> gpd.GeoDataFrame:
 
 def load_publish_suburbs(
     path: Path | str = DEFAULT_SUBURBS_PATH,
-    data_dir: Path | str = "data",
+    data_dir: Path | str = paths.DATA_DIR,
     force_rebuild: bool = False,
 ) -> gpd.GeoDataFrame:
     """Load the git-tracked simplified suburb polygons.

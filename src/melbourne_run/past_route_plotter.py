@@ -4,11 +4,11 @@ from pathlib import Path
 import folium
 import pandas as pd
 
+from . import paths
 from .parsers import get_parser_for
 
-DIR = Path("gpx")
-HTML_FILE = "all_routes.html"
-CSV_FILE = "all_routes.csv"
+# The notebooks open the map through this name.
+HTML_FILE = paths.ALL_ROUTES_HTML
 CSV_COLUMNS = ["name", "id", "coords"]
 
 # OpenStreetMap now refuses tile requests that carry no Referer header (the
@@ -29,10 +29,11 @@ def add_basemap(route_map):
 
 
 def serve_hint(html_file=HTML_FILE):
+    html_file = Path(html_file).resolve()
     return (
         f"OSM tiles need a Referer, so open the map over HTTP, not from disk:\n"
-        f"  uv run python -m http.server {SERVE_PORT}\n"
-        f"  then open http://localhost:{SERVE_PORT}/{html_file}"
+        f"  uv run python -m http.server {SERVE_PORT} --directory {html_file.parent}\n"
+        f"  then open http://localhost:{SERVE_PORT}/{html_file.name}"
     )
 
 
@@ -43,12 +44,12 @@ def route_color(filename):
 
 
 def main():
-    if not DIR.is_dir():
-        print(f"Could not find route directory: {DIR}")
+    if not paths.GPX_DIR.is_dir():
+        print(f"Could not find route directory: {paths.GPX_DIR}")
         return
 
     routes = []
-    for path in sorted(DIR.iterdir()):
+    for path in sorted(paths.GPX_DIR.iterdir()):
         if not path.is_file():
             continue
 
@@ -77,7 +78,7 @@ def main():
         print(f"Parsed {path}")
 
     if not routes:
-        print(f"No supported routes with coordinates found in {DIR}.")
+        print(f"No supported routes with coordinates found in {paths.GPX_DIR}.")
         return
 
     point_count = sum(len(route["coords"]) for route in routes)
@@ -99,11 +100,11 @@ def main():
     route_map.save(HTML_FILE)
     pd.DataFrame(routes, columns=CSV_COLUMNS).drop_duplicates(
         subset="id", keep="last"
-    ).to_csv(CSV_FILE, index=False)
+    ).to_csv(paths.ALL_ROUTES_CSV, index=False)
 
     print(f"All routes plotted → {HTML_FILE}")
     print(serve_hint())
-    print(f"All routes saved → {CSV_FILE}")
+    print(f"All routes saved → {paths.ALL_ROUTES_CSV}")
 
 
 if __name__ == "__main__":
