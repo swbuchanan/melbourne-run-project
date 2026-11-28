@@ -14,6 +14,11 @@ available. See that function for why the simplification is harmless.
 
 Inputs come from :mod:`melbourne_run.run_store`, never from ``gpx/``
 directly, for the same reason.
+
+Every run counts toward coverage wherever it starts. Each run is also flagged
+as starting from home or not, by how far its first trackpoint is from
+:data:`boundaries.HOME_LATLON`, and the suburbs reached by runs from home are
+counted alongside the overall figures, never instead of them.
 """
 
 from __future__ import annotations
@@ -116,6 +121,10 @@ class Progress:
     metro suburb, including the unvisited ones, which is what the published
     "22 of 446" figure needs. ``points`` is the per-trackpoint join, kept for
     drawing maps and for drilling into a single run.
+
+    ``per_run["from_home"]`` says whether a run started within
+    :data:`boundaries.HOME_RADIUS_M` of home, and ``per_suburb["runs_from_home"]`` counts
+    only those runs. Every other figure counts every run.
     """
 
     per_run: pd.DataFrame
@@ -139,6 +148,14 @@ class Progress:
     def total_km(self) -> float:
         return float(self.per_run["km"].sum())
 
+    @property
+    def runs_from_home(self) -> int:
+        return int(self.per_run["from_home"].sum())
+
+    @property
+    def suburbs_visited_from_home(self) -> int:
+        return int((self.per_suburb["runs_from_home"] > 0).sum())
+
     def summary(self) -> str:
         """One-line-per-fact summary, for the CLI and the notebook."""
         if self.per_run.empty:
@@ -154,6 +171,12 @@ class Progress:
                     f" ({self.suburbs_remaining} remaining)"
                 ),
                 f"Threshold: {self.min_points} point(s) inside a suburb counts as a visit",
+                (
+                    f"From home: {self.runs_from_home} of {len(self.per_run)} runs"
+                    f" start within {boundaries.HOME_RADIUS_M / 1000:g} km of home;"
+                    f" they reach {self.suburbs_visited_from_home} of"
+                    f" {self.suburbs_total} suburbs"
+                ),
             ]
         )
 
@@ -194,6 +217,20 @@ def _join_points(runs: list[run_store.Run], suburbs: gpd.GeoDataFrame) -> pd.Dat
     return pd.DataFrame(joined.drop(columns="geometry"))
 
 
+def home_distance_m(runs: list[run_store.Run]) -> np.ndarray:
+    """How far each run starts from home: its first trackpoint, in metres.
+
+    Great-circle distance, like every other distance here. A run with no
+    trackpoints has no start, so its distance is NaN.
+    """
+    starts = np.array(
+        [run.coords[0] if run.coords else (np.nan, np.nan) for run in runs],
+        dtype=float,
+    ).reshape(-1, 2)
+    home_lat, home_lon = boundaries.HOME_LATLON
+    return _haversine_m(home_lat, home_lon, starts[:, 0], starts[:, 1])
+
+
 def compute(
     runs: list[run_store.Run] | None = None,
     suburbs: gpd.GeoDataFrame | None = None,
@@ -205,6 +242,11 @@ def compute(
     *end* point falls in, rather than being split at the boundary. At a 1-2
     second sampling rate the segments are a few metres long, so the error per
     boundary crossing is negligible.
+
+    A run starts from home when its first trackpoint is within
+    :data:`boundaries.HOME_RADIUS_M` of :data:`boundaries.HOME_LATLON`. That only adds the
+    ``from_home`` and ``runs_from_home`` columns; which runs count toward
+    coverage does not depend on it.
     """
     if runs is None:
         runs = run_store.load()
@@ -213,6 +255,10 @@ def compute(
 
     points = _join_points(runs, suburbs)
     starts = {run.id: run.start for run in runs}
+    distances = home_distance_m(runs)
+    # NaN, for a run with no trackpoints, compares False: no start, not home.
+    at_home = distances <= boundaries.HOME_RADIUS_M
+    from_home = dict(zip([run.id for run in runs], at_home, strict=True))
 
     # One row per (suburb, run) that cleared the threshold.
     inside = points.dropna(subset=["suburb"])
@@ -224,6 +270,7 @@ def compute(
     visits = visits[visits["points"] >= min_points]
     visits["km"] /= 1000
     visits["start"] = visits["run"].map(starts)
+    visits["from_home"] = visits["run"].map(from_home).astype(bool)
 
     # Per-run distance, and the suburbs it entered in the order it entered them.
     km_by_run = points.groupby("run")["seg_m"].sum() / 1000
@@ -256,6 +303,8 @@ def compute(
         {
             "run": [run.id for run in runs],
             "start": [run.start for run in runs],
+            "home_distance_m": distances,
+            "from_home": at_home,
         }
     )
     per_run["km"] = per_run["run"].map(km_by_run).fillna(0.0)
@@ -267,7 +316,11 @@ def compute(
     per_run = per_run.sort_values("start").reset_index(drop=True)
 
     tally = visits.groupby("suburb").agg(
-        runs=("run", "nunique"), km=("km", "sum"), first_run=("start", "min")
+        runs=("run", "nunique"),
+        km=("km", "sum"),
+        first_run=("start", "min"),
+        # visits has one row per (suburb, run), so this counts runs.
+        runs_from_home=("from_home", "sum"),
     )
     per_suburb = (
         suburbs[[NAME]]
@@ -278,12 +331,16 @@ def compute(
     )
     per_suburb["runs"] = per_suburb["runs"].fillna(0).astype(int)
     per_suburb["km"] = per_suburb["km"].fillna(0.0)
+    per_suburb["runs_from_home"] = per_suburb["runs_from_home"].fillna(0).astype(int)
     per_suburb = per_suburb.sort_values(
         ["runs", "km", "suburb"], ascending=[False, False, True]
     )
 
     return Progress(
-        per_run=per_run, per_suburb=per_suburb, points=points, min_points=min_points
+        per_run=per_run,
+        per_suburb=per_suburb,
+        points=points,
+        min_points=min_points,
     )
 
 

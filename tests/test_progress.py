@@ -2,6 +2,7 @@
 
 from itertools import pairwise
 
+import numpy as np
 import pandas as pd
 import pytest
 from builders import (
@@ -126,6 +127,7 @@ def test_summary(computed):
         f"Distance:  {computed.total_km:,.1f} km",
         "Suburbs:   2 of 3 (1 remaining)",
         "Threshold: 1 point(s) inside a suburb counts as a visit",
+        "From home: 0 of 2 runs start within 1 km of home; they reach 0 of 3 suburbs",
     ]
 
 
@@ -151,7 +153,13 @@ def test_write_progress_csv(computed, tmp_path):
     path = progress.write_progress_csv(computed, tmp_path / "out" / "progress.csv")
 
     table = pd.read_csv(path, keep_default_na=False)
-    assert list(table.columns) == ["suburb", "runs", "km", "first_run"]
+    assert list(table.columns) == [
+        "suburb",
+        "runs",
+        "km",
+        "first_run",
+        "runs_from_home",
+    ]
     assert list(table["suburb"]) == [SUBURB_A, SUBURB_B, SUBURB_C]
     assert list(table["first_run"]) == ["2026-11-01", "2026-11-01", ""]
     assert list(table["km"]) == [round(km, 2) for km in computed.per_suburb["km"]]
@@ -175,3 +183,137 @@ def test_suburb_containing():
 
     assert boundaries.suburb_containing(TOY_LAT, IN_B[0], suburbs) == SUBURB_B
     assert boundaries.suburb_containing(TOY_LAT, GAP, suburbs) is None
+
+
+# --- Starting from home ------------------------------------------------------
+# One degree of latitude is 111.2 km everywhere; one degree of longitude at
+# home's latitude is only about 87.9 km. The toy runs above start on TOY_LAT,
+# about 7.5 km south of home, so none of them starts from home.
+
+HOME_LAT, HOME_LON = boundaries.HOME_LATLON
+METRES_PER_DEGREE_LAT = 111_194.9
+
+
+def north_of_home(metres):
+    return (HOME_LAT + metres / METRES_PER_DEGREE_LAT, HOME_LON)
+
+
+def from_home_to_a(start):
+    """A run that starts at ``start`` and then goes through suburb A."""
+    return [start, *on_toy_lat(*IN_A)]
+
+
+def test_home_distance_m_is_the_distance_of_the_first_point():
+    start = north_of_home(900)
+    run = make_run(utc(2026, 11, 1), from_home_to_a(start))
+
+    [distance] = progress.home_distance_m([run])
+
+    assert distance == pytest.approx(900, abs=0.5)
+    assert distance == pytest.approx(haversine_m(HOME_LAT, HOME_LON, *start))
+
+
+def test_home_distance_m_of_a_run_without_points_is_nan():
+    empty = make_run(utc(2026, 11, 1), [])
+
+    assert np.isnan(progress.home_distance_m([empty])).all()
+    assert progress.home_distance_m([]).shape == (0,)
+
+
+@pytest.mark.parametrize(
+    ("start", "expected"),
+    [
+        (boundaries.HOME_LATLON, True),
+        (north_of_home(900), True),
+        (north_of_home(1100), False),
+        (on_toy_lat(IN_A[0])[0], False),
+    ],
+)
+def test_from_home_flag(start, expected):
+    run = make_run(utc(2026, 11, 1), from_home_to_a(start))
+
+    result = progress.compute([run], toy_suburbs())
+
+    assert bool(result.per_run["from_home"][0]) is expected
+    assert result.runs_from_home == int(expected)
+
+
+def test_home_radius_is_measured_in_metres_not_degrees():
+    # The same offset in degrees: inside the radius going east, where a degree
+    # is shorter, outside it going north.
+    offset = 0.0100
+    east = make_run(utc(2026, 11, 1), from_home_to_a((HOME_LAT, HOME_LON + offset)))
+    north = make_run(utc(2026, 11, 2), from_home_to_a((HOME_LAT + offset, HOME_LON)))
+
+    result = progress.compute([east, north], toy_suburbs())
+
+    assert list(result.per_run["home_distance_m"]) == [
+        pytest.approx(879, abs=1),
+        pytest.approx(1112, abs=1),
+    ]
+    assert list(result.per_run["from_home"]) == [True, False]
+
+
+def test_runs_from_home_are_counted_alongside_every_run():
+    home_run = make_run(utc(2026, 11, 5, 20), from_home_to_a(north_of_home(200)))
+
+    result = progress.compute([RUN_1, RUN_2, home_run], toy_suburbs())
+
+    assert list(result.per_run["from_home"]) == [False, False, True]
+    assert result.runs_from_home == 1
+    # A was reached by all three runs, one of them from home; B only by run 1.
+    assert result.per_suburb.loc[SUBURB_A, ["runs", "runs_from_home"]].tolist() == [
+        3,
+        1,
+    ]
+    assert result.per_suburb.loc[SUBURB_B, ["runs", "runs_from_home"]].tolist() == [
+        1,
+        0,
+    ]
+    assert result.suburbs_visited == 2
+    assert result.suburbs_visited_from_home == 1
+    assert result.summary().splitlines()[-1] == (
+        "From home: 1 of 3 runs start within 1 km of home; they reach 1 of 3 suburbs"
+    )
+
+
+def test_where_a_run_starts_does_not_change_coverage():
+    # The same routes through A and B, started at home or 5 km north of it.
+    # The first leg ends in the gap between suburbs, so no suburb's distance
+    # depends on where the run started.
+    def routes(start):
+        return [
+            make_run(
+                utc(2026, 11, 1, 20), [start, *on_toy_lat(GAP, *IN_A, GAP, *IN_B)]
+            ),
+            make_run(utc(2026, 11, 3, 20), [start, *on_toy_lat(GAP, IN_A[1], GAP)]),
+        ]
+
+    from_home = progress.compute(routes(north_of_home(200)), toy_suburbs())
+    from_away = progress.compute(routes(north_of_home(5000)), toy_suburbs())
+
+    assert from_home.runs_from_home == 2
+    assert from_away.runs_from_home == 0
+    for result in (from_home, from_away):
+        assert result.suburbs_visited == 2
+    columns = ["runs", "km", "first_run"]
+    pd.testing.assert_frame_equal(
+        from_home.per_suburb[columns], from_away.per_suburb[columns]
+    )
+    assert from_home.per_suburb.loc[SUBURB_A, "km"] == pytest.approx(
+        path_km([GAP, *IN_A]) + path_km([GAP, IN_A[1]])
+    )
+    pd.testing.assert_series_equal(
+        from_home.per_suburb["runs"],
+        from_home.per_suburb["runs_from_home"],
+        check_names=False,
+    )
+    assert (from_away.per_suburb["runs_from_home"] == 0).all()
+
+
+def test_empty_store_has_the_home_columns():
+    result = progress.compute([], toy_suburbs())
+
+    assert {"home_distance_m", "from_home"} <= set(result.per_run.columns)
+    assert result.runs_from_home == 0
+    assert result.suburbs_visited_from_home == 0

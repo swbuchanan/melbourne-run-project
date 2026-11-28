@@ -16,6 +16,11 @@ RUNS = 30
 DISTANCE_KM = 273.5
 SUBURBS_VISITED = 22
 SUBURBS_TOTAL = 446
+# The four runs of July 2026 start about 15 km from home; every later run
+# starts within 700 m of it. Box Hill and Box Hill North are reached only by
+# those four, so runs from home reach two fewer suburbs.
+RUNS_AWAY_FROM_HOME = 4
+SUBURBS_VISITED_FROM_HOME = 20
 
 
 @pytest.fixture(scope="module")
@@ -41,6 +46,21 @@ def test_summary_matches_the_cli_status(computed):
     assert f"Runs:      {RUNS} (" in summary
     assert f"Distance:  {DISTANCE_KM} km" in summary
     assert f"Suburbs:   {SUBURBS_VISITED} of {SUBURBS_TOTAL}" in summary
+
+
+def test_runs_from_home(computed):
+    per_run = computed.per_run
+    away = per_run[~per_run["from_home"]]
+
+    assert boundaries.HOME_RADIUS_M == 1_000
+    assert len(away) == RUNS_AWAY_FROM_HOME
+    assert (away["home_distance_m"] > 10_000).all()
+    assert (per_run.loc[per_run["from_home"], "home_distance_m"] < 700).all()
+    assert computed.runs_from_home == RUNS - RUNS_AWAY_FROM_HOME
+    assert computed.suburbs_visited_from_home == SUBURBS_VISITED_FROM_HOME
+    assert f"From home: {RUNS - RUNS_AWAY_FROM_HOME} of {RUNS} runs" in (
+        computed.summary()
+    )
 
 
 def test_published_data_carries_the_same_numbers(computed):

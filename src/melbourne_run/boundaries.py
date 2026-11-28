@@ -43,6 +43,13 @@ PROJECTED_CRS = "EPSG:7855"
 # to somewhere" in this project is measured from here.
 HOME_LATLON = (-37.8226, 144.9648)
 
+# How close to HOME_LATLON a run's first trackpoint must be for the run to
+# count as starting from home. The watch takes a moment to get a GPS fix, so
+# a run from the apartment starts a few hundred metres down the road (no
+# tracked run from home starts more than 700 m away), while runs from
+# elsewhere start kilometres away. 1 km sits well clear of both.
+HOME_RADIUS_M = 1_000
+
 SUBURBS_FILENAME = "suburbs.geojson"
 SOURCE_GDB_FILENAME = "VMADMIN.gdb"
 
