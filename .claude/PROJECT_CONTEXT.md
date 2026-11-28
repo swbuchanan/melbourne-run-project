@@ -50,13 +50,13 @@ goal is near zero in the data itself.
 src/melbourne_run/              # the package (hatchling, installed editable via uv)
   config.py                     # lazy .env loader: STRAVA_CLIENT_ID/SECRET, REFRESH_TOKEN, etc.
   all_activity_getter.py        # Strava → gpx/run_<timestamp>.gpx via strava2gpx; incremental, rate-limit aware
+  strava2gpx.py                 # modified copy of jime567/strava2gpx (MIT, licence in LICENSE.strava2gpx)
   past_route_plotter.py         # parses everything in gpx/ → all_routes.html (folium) + all_routes.csv
   parsers/                      # RouteParser ABC + GPX / FIT / FIT.gz → list[(lat, lon)]
   boundaries.py                 # Phase 1: Melbourne suburb polygons (Vicmap LOCALITY_POLYGON)
   street_graph.py               # Phase 2: OSM walk graph + graph_overrides.csv + largest-component pruning
   explorer.py                   # ipywidgets browser for the Victorian govt WFS layer catalogue (exploration aid)
   main.py                       # stub ("Hello from melbourne-run-project!"); console script `melbourne-run`
-strava2gpx/                     # vendored fork of jime567/strava2gpx (MIT), uv workspace member, editable
 notebooks/                      # thin drivers + exploration (see §6)
 gpx/                            # 175 GPX runs (gitignored; personal, not re-downloadable from scratch cheaply)
 data/                           # GIS sources + derived caches (gitignored, see §5)
@@ -90,9 +90,9 @@ Scripts assume CWD is the repo root (relative paths `gpx/`, `all_routes.csv`).
 
 The vendored `strava2gpx` differs from upstream: it reuses one aiohttp session,
 parses Strava's rate-limit headers, waits out the 15-minute window, and raises
-`StravaDailyRateLimitError` when the daily quota is exhausted. Its `tests/` file
-is a single `# TODO` comment. Imports use the path
-`from strava2gpx.src.strava2gpx import Strava2GPX`.
+`StravaDailyRateLimitError` when the daily quota is exhausted. It lives in the
+package as `melbourne_run/strava2gpx.py`, with its MIT licence alongside in
+`LICENSE.strava2gpx`; import it as `from .strava2gpx import Strava2GPX`.
 
 ### Parsing and mapping runs
 `parsers.get_parser_for(path)` picks GPX/FIT/FIT.gz by suffix; `parse()` returns
@@ -232,8 +232,7 @@ Gaps / rough edges worth knowing:
 - The street graph only covers 8 inner suburbs; growing to the full metro area
   will be a large single Overpass fetch and the all-or-nothing cache means any
   list change refetches everything.
-- `strava2gpx` package metadata still says upstream author/version 1.0.0; the
-  fork's changes are undocumented beyond code comments.
+- The fork's changes to `strava2gpx` are undocumented beyond code comments.
 
 ## 9. Suggested next work (in ROADMAP order)
 

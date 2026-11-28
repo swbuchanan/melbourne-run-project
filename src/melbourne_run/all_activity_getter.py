@@ -10,12 +10,12 @@ import asyncio
 from pathlib import Path
 
 import pandas as pd
-from strava2gpx.src.strava2gpx import (
+
+from .config import STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET, REFRESH_TOKEN
+from .strava2gpx import (
     Strava2GPX,
     StravaDailyRateLimitError,
 )
-
-from .config import STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET, REFRESH_TOKEN
 
 CSV_FILE = 'all_routes.csv'
 GPX_DIR = Path('gpx')

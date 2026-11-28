@@ -1,3 +1,10 @@
+# Modified copy of strava2gpx by James Phelps (https://github.com/Jime567/strava2gpx),
+# vendored into this package and changed for this project.
+#
+# Copyright (c) 2024 James Phelps
+# Licensed under the MIT License; the full text is in LICENSE.strava2gpx next
+# to this file.
+
 import aiohttp
 import aiofiles
 import asyncio
