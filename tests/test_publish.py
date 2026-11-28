@@ -208,12 +208,22 @@ def test_build_map_renders_offline(computed, tmp_path):
 
 
 def test_main_writes_both_artefacts(tmp_path, monkeypatch):
-    # main() reads the tracked inputs from their default, cwd-relative paths.
+    # main() loads the tracked inputs through the loaders' default paths. Those
+    # defaults are bound when run_store and progress are imported, so patching
+    # melbourne_run.paths cannot reach them: swap in zero-argument loaders that
+    # read scratch copies instead, which also fail if main() passes a path.
     tracked = tmp_path / "tracked_data"
     tracked.mkdir()
-    run_store.save(RUNS, tracked / "melbourne_runs.json")
-    toy_suburbs().to_file(tracked / "suburbs_publish.geojson", driver="GeoJSON")
-    monkeypatch.chdir(tmp_path)
+    store_path = tracked / "melbourne_runs.json"
+    suburbs_path = tracked / "suburbs_publish.geojson"
+    run_store.save(RUNS, store_path)
+    toy_suburbs().to_file(suburbs_path, driver="GeoJSON")
+    load_runs = run_store.load
+    load_suburbs = progress.load_publish_suburbs
+    monkeypatch.setattr(run_store, "load", lambda: load_runs(store_path))
+    monkeypatch.setattr(
+        progress, "load_publish_suburbs", lambda: load_suburbs(suburbs_path)
+    )
 
     map_path, data_path = publish.main(tmp_path / "out")
 
