@@ -1,4 +1,6 @@
+import os
 from pathlib import Path
+from typing import BinaryIO
 
 from fitparse import FitFile
 
@@ -9,7 +11,10 @@ class FitParser(RouteParser):
     def can_parse(self, path: Path) -> bool:
         return path.suffix.lower() == ".fit"
 
-    def parse(self, source: Path) -> Coords:
+    def parse(self, source: Path | BinaryIO) -> Coords:
+        # fitparse takes a str or a file object, not a pathlib.Path.
+        if isinstance(source, os.PathLike):
+            source = os.fspath(source)
         fitfile = FitFile(source)
         coords = []
 

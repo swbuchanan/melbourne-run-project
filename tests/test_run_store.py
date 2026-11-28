@@ -209,22 +209,13 @@ def test_merge_with_nothing_new():
     assert run_store.merge(runs, []) == (runs, [])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "Bug: merge checks new runs only against the existing store, not against "
-        "each other, so two new runs with the same id (e.g. one run uploaded twice "
-        "to Strava) are both reported as added while the store keeps one."
-    ),
-)
 def test_merge_dedupes_within_one_batch():
     first = _run(utc(2026, 11, 3), source="strava", strava_id=1)
     duplicate = _run(utc(2026, 11, 3), source="strava", strava_id=2)
 
     merged, added = run_store.merge([], [first, duplicate])
 
-    assert len(merged) == 1
+    assert merged == [first]  # the first copy wins, as with a stored one
     assert added == merged
 
 

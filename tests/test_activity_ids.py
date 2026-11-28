@@ -66,24 +66,10 @@ def test_large_id_round_trips_through_the_activity_csv(activity_csv, activity_id
     assert all(type(value) is int for value in ids)
 
 
-BLANK_ROW_BUG = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "Bug: get_existing_activity_ids reads the id column with pandas' default "
-        "dtype inference, so one blank id turns the column into float64 and every "
-        "id above 2**53 comes back rounded (2**53+1 reads as 9007199254740992.0) "
-        "before dropna() runs. Smaller ids survive, so only 64-bit ids break."
-    ),
-)
-
-
 @pytest.mark.parametrize(
     "activity_id",
-    [
-        pytest.param(16_000_000_001, id="current-size"),
-        pytest.param(ABOVE_FLOAT_PRECISION, id="2**53+1", marks=BLANK_ROW_BUG),
-    ],
+    [16_000_000_001, ABOVE_FLOAT_PRECISION],
+    ids=["current-size", "2**53+1"],
 )
 def test_id_survives_a_blank_row_in_the_activity_csv(activity_csv, activity_id):
     # Written as text: building it through a DataFrame would itself turn the
@@ -96,6 +82,15 @@ def test_id_survives_a_blank_row_in_the_activity_csv(activity_csv, activity_id):
 
     assert activity_id in ids
     assert {int(value) for value in ids} == {activity_id}
+
+
+def test_gpx_filename_ids_stay_strings(activity_csv):
+    # What the CSV's id column holds today; a blank row must not change that.
+    filename = "run_2026-11-05T19:30:00Z.gpx"
+    header = ",".join(past_route_plotter.CSV_COLUMNS)
+    activity_csv.write_text(f"{header}\nno id,,\nactivity,{filename},\n")
+
+    assert all_activity_getter.get_existing_activity_ids() == {filename}
 
 
 # --- Run store ---------------------------------------------------------------
