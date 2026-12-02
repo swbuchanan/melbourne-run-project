@@ -6,7 +6,7 @@
 This roadmap turns that goal into four phases built in dependency order: (1) define Melbourne's geography, (2) build an editable graph-based map, (3) a progress tracker, (4) pathfinding.
 Phases 0–4 below are the plan as written; the dated progress entries record what was built and where it departed from the plan.
 
-## Status (2026-11-28)
+## Status (2026-12-02)
 
 - **Phases 0–3 are done; Phase 4 has not started.**
 - **Phase 1:** `boundaries.py` defines Melbourne as the Vicmap Admin `LOCALITY_POLYGON` localities whose centroid lies inside `MELBOURNE_BBOX`, cached as `data/suburbs.geojson`.
@@ -24,9 +24,10 @@ Phases 0–4 below are the plan as written; the dated progress entries record wh
   The home start point exists as `boundaries.HOME_LATLON`.
   `notebooks/explore_map_matching.ipynb` snaps a run's GPS points onto the graph and reports gaps as candidate override rows; it is the piece to promote into `src/` for edge coverage ("minimise retraced steps").
 - **Supporting pipeline:** `all_activity_getter.py` downloads runs into `gpx/` using `strava2gpx.py`, a modified copy of jime567/strava2gpx kept in the package with its MIT licence in `LICENSE.strava2gpx`.
-  `strava_sync.py` appends new Strava runs to the store without `gpx/`, for an unattended runner, but no workflow calls it yet.
+  `strava_sync.py` appends new Strava runs to the store without `gpx/`; `melbourne-run sync` runs it for the daily workflow `.github/workflows/update-runs.yml`, which commits the store and pushes the regenerated tracker to the `published` branch for the website to pull.
 - **Engineering:** `tests/` runs offline, without `data/`, `gpx/` or `.env`.
   CI (`.github/workflows/ci.yml`) runs `ruff check`, `ruff format --check`, `nbstripout --verify` and `pytest` on every push and pull request.
+  `update-runs.yml` runs on a schedule and by hand only, from `master`.
   Every default path comes from `paths.py`, anchored to the repository root, and osmnx caches to the repo-root `cache/`.
 
 ## Decisions
@@ -45,6 +46,24 @@ Settled; revisit only with the owner.
   Nothing else published is placed by home either: no marker, and the map's view comes from the drawn routes.
 - New modules that touch `data/` take a `data_dir` parameter defaulting to `paths.DATA_DIR`.
 - Notebooks are thin drivers; logic moves into `src/melbourne_run/` once validated.
+
+## Progress (2026-12-02)
+
+- **New: unattended updates.** `.github/workflows/update-runs.yml` runs daily at 12:23 UTC and by hand.
+  It runs `uv run melbourne-run sync` (new in `main.py`), which wraps `strava_sync.sync` and writes `added=<count>` and `token_rotated=<true|false>` to `$GITHUB_OUTPUT`.
+  When runs were added it commits `tracked_data/melbourne_runs.json` to `master`.
+  Whenever `tracked_data/` differs from the tree id recorded in the `published` branch's commit (a `Tracked-Data:` line), it regenerates `publish/` and force-pushes the two files there as one parentless commit, so a store changed by hand is published too.
+  With nothing new it changes nothing; a manual run with `republish` publishes anyway.
+  It checks out the tip of `master`, so a re-run never conflicts with a store commit made since, and it stores no git credentials: only the two push steps get the token.
+  It uses only the job's `GITHUB_TOKEN` with `contents: write`, and reads the Strava keys from three repository secrets.
+- **Strava's refresh tokens.** Strava's authentication documentation says every refresh returns a refresh token, which may be a new one, and that the old one stops working as soon as a new one is returned.
+  Saving a replacement from the workflow would need a token that can write GitHub secrets, so it is not saved: the workflow keeps that run's new runs and then fails, naming the README's renewal steps.
+  How often Strava replaces it in practice is not known yet; if the first daily runs show it happening routinely, saving it (with a token that can write this repository's secrets) is the next decision.
+  The website pulls from the `published` branch, so this repository holds no credential for the website.
+- **Known gap, older code:** `strava_sync` skips an activity whose stream request fails and still succeeds; the next run asks only for activities after the store's newest run, so a skipped run that is older than one fetched later is not asked for again.
+  `melbourne-run update` locally picks it up from `gpx/`.
+- **Vendored `strava2gpx`:** a refused refresh (HTTP 400 or 401) now raises `StravaAuthError` instead of the generic error, and the "no access token" log names the reply's fields instead of printing the reply, which can hold token values.
+- **Website side, not in this repository:** the website needs its own scheduled workflow that copies the `published` branch in and starts its Hugo deploy; until it exists, `melbourne-run update --site` remains the way to publish.
 
 ## Progress (2026-11-28)
 

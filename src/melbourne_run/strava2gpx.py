@@ -30,6 +30,14 @@ class StravaDailyRateLimitError(Strava2GPXError):
     """Raised when no more API reads are available until midnight UTC."""
 
 
+class StravaAuthError(Strava2GPXError):
+    """Raised when Strava refuses the client id, client secret or refresh token.
+
+    A refresh token stops working when Strava has issued a newer one in its
+    place, or when the athlete revokes the application's access.
+    """
+
+
 class Strava2GPX:
     def __init__(self, client_id, client_secret, refresh_token):
         self.client_id = client_id
@@ -191,6 +199,15 @@ class Strava2GPX:
             logger.debug("Requesting new access token from Strava")
             resp = await self.session.post(token_endpoint, data=form_data)
             resp.raise_for_status()
+        except aiohttp.ClientResponseError as e:
+            # Strava answers a bad or superseded refresh token, and a wrong
+            # client id or secret, with 400 or 401; retrying cannot help.
+            if e.status in (400, 401):
+                raise StravaAuthError(
+                    f"Strava refused the credentials (HTTP {e.status})"
+                ) from e
+            logger.exception("HTTP error during token refresh %s", e)  # noqa: TRY401
+            raise Strava2GPXError("Failed to refresh access token") from e
         except aiohttp.ClientError as e:
             # TRY401: keep the exception in the message so the log text is unchanged.
             logger.exception("HTTP error during token refresh %s", e)  # noqa: TRY401
@@ -199,7 +216,10 @@ class Strava2GPX:
         data = await resp.json()
         token = data.get("access_token")
         if not token:
-            logger.error("No access_token in response payload %r", data)
+            # Name the fields only: the payload can carry token values.
+            logger.error(
+                "No access_token in Strava's response; fields: %s", sorted(data)
+            )
             raise Strava2GPXError("Strava response missing access_token")
 
         # Strava may hand back a new refresh token, invalidating the old one.
