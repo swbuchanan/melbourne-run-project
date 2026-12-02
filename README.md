@@ -12,7 +12,7 @@ I also intend to develop a framework to help me plan my routes in an optimal way
 
 - **Melbourne is defined** as the 446 Vicmap Admin localities (the gazetted suburb boundaries) whose centroid lies inside a metro bounding box, frozen as a tracked list; see [What counts as Melbourne](#what-counts-as-melbourne).
 - **A street graph for route planning** is built from the OpenStreetMap walk network, with hand-edited corrections in `graph_overrides.csv`, in `src/melbourne_run/street_graph.py`.
-- **The progress tracker** counts runs, kilometres, and suburbs visited and remaining, and publishes a map and the numbers to the website (`progress.py`, `run_store.py`, `publish.py`, and the `melbourne-run` command).
+- **The progress tracker** counts runs, kilometres, and suburbs visited and remaining, and publishes a map and the numbers to the website (`progress.py`, `run_store.py`, `publish.py`, and the `melbourne-run` command); see [How a suburb counts as run](#how-a-suburb-counts-as-run).
   It also records which runs start from home, and counts the suburbs those runs reach alongside the totals; see [Runs from home](#runs-from-home).
 - **Strava download**: new runs download from Strava into `gpx/` (`all_activity_getter.py`, with a modified copy of `strava2gpx`), and `past_route_plotter.py` maps every run.
 - **Automatic updates**: a daily GitHub Actions workflow adds new Melbourne runs from Strava to the tracked run store and republishes the map and numbers; see [Automatic updates](#automatic-updates).
@@ -58,12 +58,23 @@ To change the definition, edit the box or the rule and rebuild; the rebuild name
 Edit the list to match, rebuild again, and commit the code, the list and the regenerated polygons together.
 
 Rebuilding needs `data/VMADMIN.gdb`.
-The first command rebuilds the full-resolution `data/suburbs.geojson`, and the second regenerates the tracked `tracked_data/suburbs_publish.geojson` from it:
+The first command rebuilds the full-resolution `data/suburbs.geojson`, and the second regenerates the tracked `tracked_data/suburbs_publish.geojson` from it, simplifying all the suburbs together so that neighbours still share their boundaries:
 
 ```sh
 uv run python -m melbourne_run.boundaries
 uv run python -c "from melbourne_run import progress; progress.load_publish_suburbs(force_rebuild=True)"
 ```
+
+# How a suburb counts as run
+
+Each run is treated as a line through its stored trackpoints.
+A run has visited every suburb its line goes inside, however briefly: a straight stretch across a narrow suburb or across a corner counts even when no trackpoint lands inside.
+Touching a suburb's edge at a single point does not count.
+Each suburb is credited with the length of route inside it, so a suburb's kilometres are exactly the distance run there, and the suburbs' kilometres add up to the distance run inside Melbourne.
+A stretch exactly along a boundary between two suburbs counts for both, with its length split between them.
+Every length, including each run's own distance, is measured in metres in GDA2020 / MGA zone 55 (EPSG:7855).
+
+The suburb boundaries used are the tracked, simplified ones, which sit within a few tens of metres of the gazetted boundaries; a clip of a few metres near a boundary can therefore go either way.
 
 # Runs from home
 

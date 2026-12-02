@@ -54,7 +54,7 @@ def test_status_from_outside_the_repo(outside_env, tmp_path):
     assert result.returncode == 0, result.stderr
     # The figures for the run store as tracked in tracked_data/.
     assert "Runs:      30 " in result.stdout, result.stdout
-    assert "Distance:  273.5 km" in result.stdout, result.stdout
+    assert "Distance:  273.6 km" in result.stdout, result.stdout
     assert "Suburbs:   22 of 446 " in result.stdout, result.stdout
     assert list(tmp_path.iterdir()) == []
 

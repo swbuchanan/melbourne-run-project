@@ -9,11 +9,12 @@ import math
 import re
 import struct
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 
 import folium
 import geopandas as gpd
-from shapely.geometry import box
+from shapely.geometry import LineString, Polygon, box
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TRACKED_DATA = REPO_ROOT / "tracked_data"
@@ -74,6 +75,62 @@ def write_locality_list(path: Path, names=TOY_BOXES) -> Path:
 
 def on_toy_lat(*lons: float) -> list[tuple[float, float]]:
     return [(TOY_LAT, lon) for lon in lons]
+
+
+# --- Lengths in metres -----------------------------------------------------
+# The tracker measures every length in GDA2020 / MGA zone 55. These helpers
+# project with geopandas directly, not through progress.
+
+METRIC_CRS = "EPSG:7855"
+
+
+def to_metric(coords: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """(lat, lon) points as (x, y) metres in :data:`METRIC_CRS`."""
+    lats, lons = zip(*coords, strict=True)
+    points = gpd.GeoSeries(gpd.points_from_xy(lons, lats), crs="EPSG:4326")
+    return list(points.to_crs(METRIC_CRS).get_coordinates().itertuples(index=False))
+
+
+def metric_segments(coords: list[tuple[float, float]]) -> list[LineString]:
+    """The straight segments between consecutive (lat, lon) points, in metres."""
+    return [LineString(pair) for pair in pairwise(to_metric(coords))]
+
+
+def metric_km(coords: list[tuple[float, float]]) -> float:
+    """Length of the polyline through ``coords`` (lat, lon), in kilometres."""
+    return sum(segment.length for segment in metric_segments(coords)) / 1000
+
+
+# Shapes laid out in metres, east and north of a point in the south-east of
+# the Melbourne box, well away from home and from the toy boxes above.
+METRIC_ORIGIN_LATLON = (-37.95, 145.10)
+
+
+def from_metres(*xy: tuple[float, float]) -> list[tuple[float, float]]:
+    """(lat, lon) of points given in metres east and north of the origin."""
+    origin = to_metric([METRIC_ORIGIN_LATLON])[0]
+    points = gpd.GeoSeries(
+        gpd.points_from_xy(
+            [origin[0] + x for x, _ in xy], [origin[1] + y for _, y in xy]
+        ),
+        crs=METRIC_CRS,
+    ).to_crs("EPSG:4326")
+    return list(zip(points.y, points.x, strict=True))
+
+
+def metre_boxes(**corners: tuple[float, float, float, float]) -> gpd.GeoDataFrame:
+    """Suburbs given as ``NAME=(west, south, east, north)`` boxes in metres.
+
+    Corners are converted with :func:`from_metres`, as runs are, so a run
+    given the same corner in metres lands exactly on it.
+    """
+    polygons = []
+    for west, south, east, north in corners.values():
+        ring = from_metres((west, south), (east, south), (east, north), (west, north))
+        polygons.append(Polygon([(lon, lat) for lat, lon in ring]))
+    return gpd.GeoDataFrame(
+        {"LOCALITY_NAME": list(corners)}, geometry=polygons, crs="EPSG:4326"
+    )
 
 
 def elements_of(route_map: folium.Map, kind: type) -> list:

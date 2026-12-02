@@ -8,12 +8,15 @@ import json
 
 import geopandas as gpd
 import pytest
+import shapely
 from builders import (
+    METRIC_CRS,
     TRACKED_LOCALITIES,
     TRACKED_RUNS,
     TRACKED_SUBURBS,
     haversine_m,
     home_leaks,
+    metric_segments,
     route_lines,
     route_points,
 )
@@ -21,7 +24,7 @@ from builders import (
 from melbourne_run import boundaries, progress, publish, run_store
 
 RUNS = 30
-DISTANCE_KM = 273.5
+DISTANCE_KM = 273.6
 SUBURBS_VISITED = 22
 SUBURBS_TOTAL = 446
 # The four runs of July 2026 start about 15 km from home; every later run
@@ -46,6 +49,25 @@ def test_headline_numbers(computed):
     assert round(computed.total_km, 1) == DISTANCE_KM
     assert computed.suburbs_visited == SUBURBS_VISITED
     assert computed.suburbs_total == SUBURBS_TOTAL
+
+
+def test_suburb_totals_are_the_route_length_inside_melbourne(runs, computed):
+    # Independently of progress: every segment of every run, in metres,
+    # against the union of the suburbs. Per segment, because intersecting a
+    # whole run at once merges the stretches it runs twice.
+    suburbs = progress.load_publish_suburbs(TRACKED_SUBURBS).to_crs(METRIC_CRS)
+    melbourne = shapely.union_all(suburbs.geometry.to_numpy())
+    inside_m = sum(
+        segment.intersection(melbourne).length
+        for run in runs
+        for segment in metric_segments(run.coords)
+    )
+
+    # Within a metre over 270 km: the union is computed differently, and the
+    # suburbs still overlap by a fraction of a square metre in all.
+    assert computed.per_suburb["km"].sum() == pytest.approx(inside_m / 1000, abs=1e-3)
+    # No more than the runs' own length, up to rounding.
+    assert computed.per_suburb["km"].sum() <= computed.total_km + 1e-9
 
 
 def test_summary_matches_the_cli_status(computed):
@@ -148,6 +170,19 @@ def test_tracked_suburbs_are_the_frozen_list():
     assert suburbs[progress.NAME].is_unique
     assert set(suburbs[progress.NAME]) == set(names)
     assert suburbs.crs.to_epsg() == 4326
+
+
+def test_tracked_suburbs_meet_edge_to_edge():
+    # Simplified together, neighbours share their boundaries rather than
+    # overlapping along them, so a run along a boundary road is not inside
+    # two suburbs at once.
+    suburbs = gpd.read_file(TRACKED_SUBURBS).to_crs(METRIC_CRS).geometry.to_numpy()
+    left, right = shapely.STRtree(suburbs).query(suburbs, predicate="intersects")
+    pairs = left < right
+
+    overlap = shapely.intersection(suburbs[left[pairs]], suburbs[right[pairs]])
+
+    assert shapely.area(overlap).sum() < 1.0
 
 
 def test_frozen_list_is_what_the_rule_selects():
