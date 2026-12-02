@@ -120,7 +120,9 @@ This repository holds no credentials for the website, and the website needs none
 
 ## Setting it up
 
-Add three repository secrets, with the same values as `.env`, under Settings → Secrets and variables → Actions → New repository secret, or with the GitHub CLI, which prompts for each value without echoing it:
+Add three repository secrets under Settings → Secrets and variables → Actions → New repository secret, or with the GitHub CLI, which prompts for each value without echoing it.
+`STRAVA_CLIENT_ID` and `STRAVA_CLIENT_SECRET` are the values in `.env`.
+`REFRESH_TOKEN` must be a token authorised with the `activity:read` scope: get one as in [Getting a new Strava refresh token](#getting-a-new-strava-refresh-token), because a token keeps the scope it was authorised with.
 
 ```sh
 gh secret set STRAVA_CLIENT_ID --repo swbuchanan/melbourne-run-project
@@ -153,12 +155,13 @@ The Strava API application's Authorization Callback Domain (at <https://www.stra
 1. Open this in a browser signed in to Strava, with your client id in place of `CLIENT_ID`, and authorise:
 
    ```text
-   https://www.strava.com/oauth/authorize?client_id=CLIENT_ID&response_type=code&redirect_uri=http://localhost&approval_prompt=force&scope=activity:read_all
+   https://www.strava.com/oauth/authorize?client_id=CLIENT_ID&response_type=code&redirect_uri=http://localhost&approval_prompt=force&scope=activity:read
    ```
 
-   `activity:read_all` reads every run, including those visible only to you, and the parts of each route that your Strava privacy settings hide.
-   The workflow commits whole traces to `tracked_data/melbourne_runs.json` in this public repository; only the published map is trimmed around home.
-   `activity:read` leaves both out, which moves each run's first point and can change the from-home count.
+   `activity:read` reads only runs visible to everyone or to your followers, and leaves out the parts of each route that your Strava privacy settings hide.
+   So runs visible only to you, and the hidden stretches of the others, are never committed to `tracked_data/melbourne_runs.json` in this public repository, nor published.
+   Leaving out the hidden stretches moves each run's first point and can change the from-home count.
+   Since `.env` holds the same token, `melbourne-run update` then reads with this scope too.
 2. The browser then fails to load a `http://localhost/?...&code=...` address.
    Copy the `code` value from it; it works once, for a few minutes.
 3. From the repository root, exchange it, reading the client id and secret from `.env`:
