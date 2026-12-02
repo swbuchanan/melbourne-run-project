@@ -6,6 +6,8 @@ import math
 from datetime import datetime
 
 import folium
+import geopandas as gpd
+import pandas as pd
 import pytest
 from builders import (
     IN_A,
@@ -21,9 +23,12 @@ from builders import (
     utc,
     write_locality_list,
 )
+from shapely.geometry import box
 
 from melbourne_run import boundaries, progress, publish, run_store
 from melbourne_run.run_store import Run
+
+NAME = boundaries.SUBURB_NAME_COLUMN
 
 
 def make_run(start, coords):
@@ -161,8 +166,9 @@ def test_build_data_visited_suburbs(computed):
     visited = publish.build_data(computed)["visited"]
 
     # Same order as per_suburb: runs, then km, descending. Both have 2 runs,
-    # and run 2 covers more ground in St Kilda.
-    assert [row["suburb"] for row in visited] == ["St Kilda", "McKinnon"]
+    # and more of the route lies in McKinnon: run 2 crosses from it into St
+    # Kilda in one segment, which is split at each boundary.
+    assert [row["suburb"] for row in visited] == ["McKinnon", "St Kilda"]
     assert [row["runs"] for row in visited] == [2, 2]
     assert visited[0]["km"] > visited[1]["km"]
     for row in visited:
@@ -334,15 +340,35 @@ def suburb_bounds(*rows):
 
 
 def test_build_map_with_nothing_drawn_frames_the_visited_suburbs():
-    # A single trackpoint visits suburb A but is too short to draw.
-    runs = [make_run(utc(2026, 11, 1, 20), on_toy_lat(IN_A[0]))]
-
-    route_map = publish.build_map(
-        progress.compute(runs, toy_suburbs()), runs, toy_suburbs()
+    # A run through a suburb around home, never leaving the trimmed circle:
+    # it visits that suburb, but none of it is drawn.
+    home_lat, home_lon = boundaries.HOME_LATLON
+    around_home = box(
+        home_lon - 0.003, home_lat - 0.003, home_lon + 0.003, home_lat + 0.003
     )
+    suburbs = pd.concat(
+        [
+            toy_suburbs(),
+            gpd.GeoDataFrame(
+                {NAME: ["SOUTHBANK"]}, geometry=[around_home], crs="EPSG:4326"
+            ),
+        ],
+        ignore_index=True,
+    )
+    runs = [
+        make_run(
+            utc(2026, 11, 1, 20),
+            [(home_lat - 0.002, home_lon), (home_lat + 0.002, home_lon)],
+        )
+    ]
 
+    computed = progress.compute(runs, suburbs)
+    route_map = publish.build_map(computed, runs, suburbs)
+
+    assert computed.per_run["suburbs"][0] == ["SOUTHBANK"]
     assert route_lines(route_map) == []
-    assert fitted_bounds(route_map) == pytest.approx(suburb_bounds(0))
+    west, south, east, north = around_home.bounds
+    assert fitted_bounds(route_map) == pytest.approx((south, west, north, east))
 
 
 def test_build_map_of_no_runs_frames_every_suburb():

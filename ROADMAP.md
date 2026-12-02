@@ -15,7 +15,7 @@ Phases 0–4 below are the plan as written; the dated progress entries record wh
 - **Phase 2:** `street_graph.py` builds the walk graph from one combined-polygon OSM fetch, applies `graph_overrides.csv`, and keeps the largest connected component.
   `graph_overrides.csv` holds 4 `add_edge` rows from 2026-09-04, with no reasons recorded; their node ids have not been checked against the current graph.
   The graph cache is all-or-nothing on the exact suburb list, so growing from a few inner suburbs to the whole metro area means one large Overpass fetch, repeated whenever the list changes.
-- **Phase 3:** `progress.py` counts suburbs by point-in-polygon over the tracked run store (`run_store.py`, `tracked_data/`), and `publish.py` writes the map and numbers the website shows.
+- **Phase 3:** `progress.py` treats each run in the tracked store (`run_store.py`, `tracked_data/`) as a line, counts every suburb the line goes inside and credits each suburb with the length inside it, and `publish.py` writes the map and numbers the website shows.
   Every run counts, wherever it starts; `progress.py` also flags the runs that start within `boundaries.HOME_RADIUS_M` (1 km) of home and counts the suburbs they reach alongside.
   `uv run melbourne-run update` and `status` drive it (`main.py`); `python -m melbourne_run.progress` also writes `data/progress.csv`.
   The published map draws each route without the parts within 500 m of `boundaries.HOME_LATLON` (`publish.trim_around`); the stored runs and every number use the full traces.
@@ -35,6 +35,9 @@ Phases 0–4 below are the plan as written; the dated progress entries record wh
 Settled; revisit only with the owner.
 
 - Vicmap Admin `LOCALITY_POLYGON` defines "suburb", not the ABS `SAL_2021` boundaries.
+- A run is a line through its stored trackpoints: it visits every suburb the line goes inside for any positive length, and each suburb is credited with exactly the length inside it, measured in EPSG:7855.
+  Touching a suburb at a point is not a visit; length exactly on a shared boundary is split between the two suburbs.
+- The tracked polygons are simplified together, as a coverage (`shapely.coverage_simplify`), so neighbouring suburbs share their boundaries instead of overlapping along them.
 - A locality is in Melbourne when its centroid lies inside `MELBOURNE_BBOX`, not when it merely touches the box; the result is frozen as a tracked list.
 - The street graph comes from a single combined-polygon OSM fetch, not per-suburb fetches merged together.
 - The base graph is regenerable and gitignored; hand edits live only in `graph_overrides.csv`.
@@ -64,6 +67,27 @@ Settled; revisit only with the owner.
   `melbourne-run update` locally picks it up from `gpx/`.
 - **Vendored `strava2gpx`:** a refused refresh (HTTP 400 or 401) now raises `StravaAuthError` instead of the generic error, and the "no access token" log names the reply's fields instead of printing the reply, which can hold token values.
 - **Website side, not in this repository:** the website needs its own scheduled workflow that copies the `published` branch in and starts its Hugo deploy; until it exists, `melbourne-run update --site` remains the way to publish.
+- **Coverage now follows the line, not the trackpoints.** Before, a suburb counted only if a stored trackpoint fell inside it, and each segment's length went to the suburb at its end point.
+  Stored runs are decimated, so a straight run across a narrow suburb or a corner can keep no point inside it; that suburb would be missed.
+  No such miss had been seen; the risk was latent.
+- `progress.compute` now cuts every segment of every run at the suburb boundaries, in EPSG:7855, and credits each piece to the suburb it lies in.
+  Any positive length inside counts as a visit, the line's counterpart of the old one-point threshold; a touch at a point does not.
+  No minimum length is set: against the full-resolution boundaries, real clips go down to 0.9 m long and 0.09 m deep.
+- Run distances are measured the same way, so a run's kilometres equal what it credits to suburbs plus what it ran outside them.
+  EPSG:7855 agrees with the ellipsoidal length to 0.002%; the haversine figure it replaces was 0.07% short, which moves the total from 273.5 to 273.6 km.
+- **The tracked polygons were rebuilt** (`tracked_data/suburbs_publish.geojson`, 0.76 → 1.82 MB).
+  Simplifying each polygon on its own had left 856 neighbouring pairs overlapping in slivers 4-10 m wide (2.3 km² in all), and 417 m of the tracked routes ran inside them.
+  Under the line method that made Blackburn a visited suburb, through 206 m along a boundary road that lies entirely in its overlap with Box Hill North; against the full-resolution boundaries the route never enters Blackburn.
+  `build_publish_suburbs` now simplifies the suburbs together with `shapely.coverage_simplify` at tolerance 10, which leaves 0.5 m² of overlap in all.
+  The boundaries move up to 36 m from the source (25 m at the 99th percentile), about as far as the old 20 m per-polygon simplification moved them (81 m and 29 m).
+  On the tracked runs, visits and run counts then match the full-resolution boundaries exactly, and per-suburb kilometres agree within 0.06 km.
+- **What changed in the published numbers:** distance 273.5 → 273.6 km, from measuring in EPSG:7855; suburbs visited stay at 22 of 446, and runs from home reach 20.
+  On the tracked runs the line method by itself changes no real visit or run count: on the old polygons its only new visit was the false Blackburn one.
+  South Yarra goes 18 → 19 runs (and 18 → 19 from home) because of the rebuilt polygons: they follow the source more closely where a run on 2026-10-11 clips about 10 m of South Yarra, and the full-resolution boundaries count it too.
+  Per-suburb kilometres move by up to 0.4 km (Albert Park 10.4 → 10.8), partly from the line method, which splits each boundary-crossing segment where the old end-point rule credited it whole to one side, and partly from the boundaries moving.
+- The published JSON keeps its `min_points` key (always 1), so the file's shape is unchanged; nothing reads it, and it can be dropped with the site's next change.
+- **Not changed:** the map's display-only simplification (`publish.DISPLAY_SIMPLIFY_METRES`) still works one polygon at a time, so neighbouring suburbs on the map overlap and gap by a few square kilometres in all; the numbers never use those shapes.
+- **State at this entry:** 30 Melbourne runs, 273.6 km, 22 of 446 suburbs; 26 runs from home, reaching 20 suburbs.
 
 ## Progress (2026-11-28)
 

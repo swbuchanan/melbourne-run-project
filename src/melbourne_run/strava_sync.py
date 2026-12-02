@@ -44,7 +44,7 @@ def _is_melbourne_run(activity) -> bool:
     ``start_latlng`` is empty for activities with no GPS (treadmill runs), and
     the project's definition of Melbourne is a bounding box, so a run that
     merely started in the box is worth fetching; whether it actually touched a
-    suburb is decided later by point-in-polygon.
+    suburb is decided later, from its route (:func:`melbourne_run.progress.compute`).
     """
     if activity.get("type", "").lower().replace(" ", "") not in RUN_TYPES:
         return False

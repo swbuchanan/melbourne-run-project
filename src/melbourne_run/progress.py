@@ -1,16 +1,21 @@
 """Phase 3: how much of Melbourne has actually been run.
 
-Suburb coverage is decided by plain point-in-polygon: every trackpoint of
-every run is spatially joined against the suburb polygons, and a run counts
-as having gone through a suburb once at least ``min_points`` of its points
-land inside that polygon. No street graph is involved. Suburb polygons are
-large and simple, so the GPS noise that makes graph map-matching fragile does
-not matter at this scale.
+Each run is treated as a line: its stored trackpoints joined in order by
+straight segments. A run has visited every suburb the line goes inside for
+any positive length, and each suburb is credited with exactly the length of
+line inside it. No street graph is involved. See :func:`compute` for the
+rules at boundaries.
+
+Lengths are measured in :data:`METRIC_CRS` (GDA2020 / MGA zone 55, metres),
+which agrees with the ellipsoidal (GRS80) length of the tracked runs to about
+0.002%. Distances from home stay great-circle (:func:`_haversine_m`): they are
+compared with a 1 km radius, where that difference does not matter.
 
 The polygons used here are a simplified copy of the Vicmap boundaries
 (:func:`load_publish_suburbs`), not the full-resolution ones, so that the
 same computation runs locally and in CI, where the source geodatabase is not
-available. See that function for why the simplification is harmless.
+available. See :func:`build_publish_suburbs` for how the simplification
+keeps neighbouring suburbs meeting edge to edge.
 
 Inputs come from :mod:`melbourne_run.run_store`, never from ``gpx/``
 directly, for the same reason.
@@ -24,6 +29,7 @@ counted alongside the overall figures, never instead of them.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 
 import geopandas as gpd
@@ -38,14 +44,21 @@ DEFAULT_PROGRESS_CSV = paths.DATA_DIR / "progress.csv"
 
 NAME = boundaries.SUBURB_NAME_COLUMN
 
-# Simplification applied to the published polygons. 20 m in EPSG:7855
-# (metres); coordinates then snapped to 1e-5 degrees, about 1.1 m.
-SIMPLIFY_METRES = 20
+#: Where every length is measured: GDA2020 / MGA zone 55, in metres.
+METRIC_CRS = boundaries.PROJECTED_CRS
+
+# Simplification applied to the published polygons: shapely.coverage_simplify
+# with this tolerance in METRIC_CRS, then coordinates snapped to 1e-5 degrees,
+# about 1.1 m. The tolerance is not a distance bound; at 10 the boundaries
+# move up to 36 m from the source (25 m at the 99th percentile), about as far
+# as the earlier per-polygon 20 m simplification moved them.
+SIMPLIFY_TOLERANCE = 10
 COORD_PRECISION_DEGREES = 1e-5
 
-#: Default "hit" threshold: how many trackpoints must land in a suburb for
-#: the run to count as having gone through it.
-DEFAULT_MIN_POINTS = 1
+# A piece of route inside a suburb shorter than this is floating-point noise
+# (a trackpoint that lies on a boundary, projected), not a visit. Real corner
+# clips measured against the full-resolution boundaries go down to 0.9 m.
+_NOISE_METRES = 1e-3
 
 EARTH_RADIUS_M = 6_371_000.0
 
@@ -65,23 +78,26 @@ def build_publish_suburbs(
     """Simplify the full Vicmap boundaries down to a git-tracked size.
 
     The full ``data/suburbs.geojson`` is 20 MB, which is too big to commit
-    and too big to inline into a web page. Simplifying to 20 m and snapping
-    coordinates to ~1.1 m brings all 446 metro suburbs to under a megabyte.
-    Both tolerances are well inside the GPS noise of the traces being
-    classified, so suburb assignment is unaffected except for points within a
-    few metres of a boundary - where which suburb "really" applies is already
-    arbitrary.
+    and too big to inline into a web page. The suburbs are simplified
+    together, as a coverage (:func:`shapely.coverage_simplify`), so that
+    every stretch of boundary two suburbs share is simplified once and stays
+    shared. Simplifying each polygon on its own leaves slivers where
+    neighbours overlap or miss each other, and a run along a boundary road
+    would then pass through two suburbs at once.
     """
     suburbs = boundaries.load_suburbs(data_dir, localities_path=localities_path)
     # Checked here as well as in load_suburbs, which skips the check when it
     # reads its own cache rather than the source geodatabase.
     boundaries.check_against_list(suburbs, localities_path)
-    suburbs = suburbs[[NAME, "geometry"]]
-    simplified = suburbs.to_crs("EPSG:7855")
-    simplified.geometry = simplified.geometry.simplify(
-        SIMPLIFY_METRES, preserve_topology=True
-    )
-    simplified = simplified.to_crs("EPSG:4326")
+    projected = suburbs[[NAME, "geometry"]].to_crs(METRIC_CRS)
+    simplified = gpd.GeoDataFrame(
+        {NAME: projected[NAME]},
+        geometry=shapely.coverage_simplify(
+            projected.geometry.to_numpy(), SIMPLIFY_TOLERANCE
+        ),
+        index=projected.index,
+        crs=METRIC_CRS,
+    ).to_crs("EPSG:4326")
     simplified.geometry = shapely.set_precision(
         simplified.geometry, COORD_PRECISION_DEGREES
     )
@@ -119,8 +135,9 @@ class Progress:
 
     ``per_run`` has one row per run; ``per_suburb`` has one row for *every*
     metro suburb, including the unvisited ones, which is what the published
-    "22 of 446" figure needs. ``points`` is the per-trackpoint join, kept for
-    drawing maps and for drilling into a single run.
+    "22 of 446" figure needs. ``visits`` has one row per run and suburb it
+    went inside, with the kilometres inside, kept for drilling into a single
+    run.
 
     ``per_run["from_home"]`` says whether a run started within
     :data:`boundaries.HOME_RADIUS_M` of home, and ``per_suburb["runs_from_home"]`` counts
@@ -129,8 +146,7 @@ class Progress:
 
     per_run: pd.DataFrame
     per_suburb: pd.DataFrame
-    points: pd.DataFrame
-    min_points: int
+    visits: pd.DataFrame
 
     @property
     def suburbs_total(self) -> int:
@@ -170,7 +186,7 @@ class Progress:
                     f"Suburbs:   {self.suburbs_visited} of {self.suburbs_total}"
                     f" ({self.suburbs_remaining} remaining)"
                 ),
-                f"Threshold: {self.min_points} point(s) inside a suburb counts as a visit",
+                "Visits:    a run visits every suburb its route goes inside",
                 (
                     f"From home: {self.runs_from_home} of {len(self.per_run)} runs"
                     f" start within {boundaries.HOME_RADIUS_M / 1000:g} km of home;"
@@ -181,47 +197,86 @@ class Progress:
         )
 
 
-def _join_points(runs: list[run_store.Run], suburbs: gpd.GeoDataFrame) -> pd.DataFrame:
-    """Label every trackpoint with its suburb and its distance from the last one."""
-    rows = [
-        (run.id, index, lat, lon)
-        for run in runs
-        for index, (lat, lon) in enumerate(run.coords)
+def _segments(runs: list[run_store.Run]) -> tuple[np.ndarray, np.ndarray]:
+    """Every run as straight segments between its trackpoints, in metres.
+
+    Returns the segments, in run order and along each run, and the position
+    in ``runs`` of the run each one belongs to. A run with fewer than two
+    trackpoints has no segments.
+    """
+    counts = np.array([len(run.coords) for run in runs], dtype=int)
+    if counts.sum() == 0:
+        return np.array([], dtype=object), np.array([], dtype=int)
+
+    lat_lon = np.array([point for run in runs for point in run.coords], dtype=float)
+    xy = (
+        gpd.GeoSeries(gpd.points_from_xy(lat_lon[:, 1], lat_lon[:, 0]), crs="EPSG:4326")
+        .to_crs(METRIC_CRS)
+        .get_coordinates()
+        .to_numpy()
+    )
+    run_of_point = np.repeat(np.arange(len(runs)), counts)
+    starts = np.flatnonzero(run_of_point[:-1] == run_of_point[1:])
+    segments = shapely.linestrings(np.stack([xy[starts], xy[starts + 1]], axis=1))
+    return segments, run_of_point[starts]
+
+
+def _shares(segments: np.ndarray, polygons: np.ndarray) -> pd.DataFrame:
+    """How much of each segment lies in each polygon, in metres.
+
+    One row per (segment, polygon, piece of the segment inside the polygon),
+    with ``offset``, how far along the segment the piece starts, and
+    ``metres``. A stretch of segment inside several polygons at once, which
+    only happens along a boundary they share, is shared equally between
+    them, so every metre is credited once.
+    """
+    if len(segments) == 0:
+        empty = np.array([], dtype=int)
+        return pd.DataFrame(
+            {"segment": empty, "polygon": empty, "offset": [], "metres": []}
+        )
+
+    segment, polygon = shapely.STRtree(polygons).query(segments, predicate="intersects")
+    pieces = shapely.intersection(segments[segment], polygons[polygon])
+    # A segment can leave a polygon and come back; keep each stretch inside,
+    # and drop the points where it only touches the boundary.
+    parts, pair = shapely.get_parts(pieces, return_index=True)
+    stretches = (shapely.get_type_id(parts) == shapely.GeometryType.LINESTRING) & (
+        shapely.length(parts) > _NOISE_METRES
+    )
+    parts, pair = parts[stretches], pair[stretches]
+    segment, polygon = segment[pair], polygon[pair]
+
+    # Each stretch is an interval along its (straight) segment.
+    ends = [
+        shapely.line_locate_point(segments[segment], shapely.get_point(parts, end))
+        for end in (0, -1)
     ]
-    columns = ["run", "idx", "lat", "lon"]
-    if not rows:
-        return pd.DataFrame(columns=[*columns, "suburb", "seg_m"])
+    start, stop = np.minimum(*ends), np.maximum(*ends)
+    metres = stop - start
 
-    points = pd.DataFrame(rows, columns=columns)
-    points = gpd.GeoDataFrame(
-        points,
-        geometry=gpd.points_from_xy(points["lon"], points["lat"]),
-        crs="EPSG:4326",
+    # Where intervals of one segment overlap, split the overlap equally.
+    order = np.argsort(segment, kind="stable")
+    _, first, count = np.unique(segment[order], return_index=True, return_counts=True)
+    for rows in (order[f : f + n] for f, n in zip(first, count, strict=True) if n > 1):
+        metres[rows] = 0.0
+        cuts = np.unique(np.concatenate([start[rows], stop[rows]]))
+        for left, right in pairwise(cuts):
+            middle = (left + right) / 2
+            covering = rows[(start[rows] <= middle) & (middle <= stop[rows])]
+            if covering.size:
+                metres[covering] += (right - left) / covering.size
+
+    return pd.DataFrame(
+        {"segment": segment, "polygon": polygon, "offset": start, "metres": metres}
     )
-
-    joined = gpd.sjoin(
-        points, suburbs[[NAME, "geometry"]], how="left", predicate="within"
-    )
-    # A point exactly on a shared boundary matches both suburbs; keep one.
-    joined = joined[~joined.index.duplicated(keep="first")]
-    joined = joined.sort_values(["run", "idx"])
-    joined = joined.rename(columns={NAME: "suburb"}).drop(columns="index_right")
-
-    # Distance from the previous point of the same run; 0 for the first point.
-    previous_lat = joined.groupby("run")["lat"].shift()
-    previous_lon = joined.groupby("run")["lon"].shift()
-    joined["seg_m"] = _haversine_m(
-        previous_lat, previous_lon, joined["lat"], joined["lon"]
-    ).fillna(0.0)
-
-    return pd.DataFrame(joined.drop(columns="geometry"))
 
 
 def home_distance_m(runs: list[run_store.Run]) -> np.ndarray:
     """How far each run starts from home: its first trackpoint, in metres.
 
-    Great-circle distance, like every other distance here. A run with no
-    trackpoints has no start, so its distance is NaN.
+    Great-circle distance. A run with no trackpoints has no start, so its
+    distance is NaN.
     """
     starts = np.array(
         [run.coords[0] if run.coords else (np.nan, np.nan) for run in runs],
@@ -234,14 +289,28 @@ def home_distance_m(runs: list[run_store.Run]) -> np.ndarray:
 def compute(
     runs: list[run_store.Run] | None = None,
     suburbs: gpd.GeoDataFrame | None = None,
-    min_points: int = DEFAULT_MIN_POINTS,
 ) -> Progress:
     """Compute suburb coverage from the run store.
 
-    Distance inside a suburb is attributed to whichever suburb a segment's
-    *end* point falls in, rather than being split at the boundary. At a 1-2
-    second sampling rate the segments are a few metres long, so the error per
-    boundary crossing is negligible.
+    Each run is a line through its trackpoints, and every length is measured
+    along it in :data:`METRIC_CRS`, the run's own distance included, so a
+    run's kilometres always equal the sum of what it credits to suburbs
+    plus what it ran outside them. The rules:
+
+    - A run visits a suburb when any positive length of its line is inside
+      the suburb's polygon, however short: a straight segment across a narrow
+      suburb or across a corner counts even with no trackpoint inside. The
+      boundaries are simplified, so a clip of a few metres can be an
+      artefact; but real clips that short exist too, and no threshold tells
+      them apart.
+    - A line that only touches a polygon, at a point, has no length inside
+      and does not visit it.
+    - A stretch of line exactly along a boundary two suburbs share is inside
+      both, so it visits both and its length is split equally between them.
+      Every metre is credited once, so the suburbs' kilometres add up to the
+      length of route inside Melbourne.
+    - A suburb's kilometres include every pass, so a route run there and back
+      counts twice.
 
     A run starts from home when its first trackpoint is within
     :data:`boundaries.HOME_RADIUS_M` of :data:`boundaries.HOME_LATLON`. That only adds the
@@ -253,61 +322,52 @@ def compute(
     if suburbs is None:
         suburbs = load_publish_suburbs()
 
-    points = _join_points(runs, suburbs)
+    ids = [run.id for run in runs]
     starts = {run.id: run.start for run in runs}
     distances = home_distance_m(runs)
     # NaN, for a run with no trackpoints, compares False: no start, not home.
     at_home = distances <= boundaries.HOME_RADIUS_M
-    from_home = dict(zip([run.id for run in runs], at_home, strict=True))
+    from_home = dict(zip(ids, at_home, strict=True))
 
-    # One row per (suburb, run) that cleared the threshold.
-    inside = points.dropna(subset=["suburb"])
+    segments, run_of_segment = _segments(runs)
+    polygons = suburbs.to_crs(METRIC_CRS)
+    shares = _shares(segments, polygons.geometry.to_numpy())
+    shares["run"] = [ids[position] for position in run_of_segment[shares["segment"]]]
+    shares["suburb"] = polygons[NAME].to_numpy()[shares["polygon"]]
+
+    # One row per (run, suburb) the run went inside, in the order it did.
     visits = (
-        inside.groupby(["suburb", "run"])
-        .agg(points=("idx", "size"), km=("seg_m", "sum"))
+        shares.sort_values(["segment", "offset"], kind="stable")
+        .reset_index(drop=True)
+        .rename_axis("entered")
         .reset_index()
+        .groupby(["run", "suburb"], as_index=False)
+        .agg(km=("metres", "sum"), entered=("entered", "min"))
+        .sort_values("entered", kind="stable")
+        .reset_index(drop=True)
     )
-    visits = visits[visits["points"] >= min_points]
     visits["km"] /= 1000
     visits["start"] = visits["run"].map(starts)
     visits["from_home"] = visits["run"].map(from_home).astype(bool)
 
-    # Per-run distance, and the suburbs it entered in the order it entered them.
-    km_by_run = points.groupby("run")["seg_m"].sum() / 1000
-    cleared = set(zip(visits["run"], visits["suburb"], strict=True))
-    entry_order = (
-        inside.groupby(["run", "suburb"])["idx"]
-        .min()
-        .reset_index()
-        .pipe(
-            # An explicit boolean mask: a plain empty list would select no
-            # columns rather than no rows.
-            lambda table: table[
-                np.array(
-                    [
-                        (run, suburb) in cleared
-                        for run, suburb in zip(
-                            table["run"], table["suburb"], strict=True
-                        )
-                    ],
-                    dtype=bool,
-                )
-            ]
-        )
-        .sort_values(["run", "idx"])
-        .groupby("run")["suburb"]
-        .apply(list)
+    km_by_run = (
+        pd.Series(shapely.length(segments), dtype=float)
+        .groupby(run_of_segment)
+        .sum()
+        .reindex(range(len(runs)), fill_value=0.0)
+        / 1000
     )
+    entry_order = visits.groupby("run", sort=False)["suburb"].apply(list)
 
     per_run = pd.DataFrame(
         {
-            "run": [run.id for run in runs],
+            "run": ids,
             "start": [run.start for run in runs],
             "home_distance_m": distances,
             "from_home": at_home,
+            "km": km_by_run.to_numpy(),
         }
     )
-    per_run["km"] = per_run["run"].map(km_by_run).fillna(0.0)
     per_run["suburbs"] = per_run["run"].map(entry_order)
     per_run["suburbs"] = per_run["suburbs"].apply(
         lambda value: value if isinstance(value, list) else []
@@ -339,8 +399,7 @@ def compute(
     return Progress(
         per_run=per_run,
         per_suburb=per_suburb,
-        points=points,
-        min_points=min_points,
+        visits=visits.drop(columns="entered"),
     )
 
 

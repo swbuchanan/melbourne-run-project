@@ -46,12 +46,21 @@ DATA_FILENAME = "melbourne_progress.json"
 
 PAGE_TITLE = "Running every suburb in Melbourne"
 
+# The published data keeps its ``min_points`` key, from when a visit took this
+# many trackpoints inside a suburb, so the file's shape does not change. The
+# site does not read it. Visits now come from the route's line
+# (progress.compute), where any length inside counts: the line's counterpart of
+# the old loosest threshold, one point.
+LEGACY_MIN_POINTS = 1
+
 LOCAL_TZ = ZoneInfo("Australia/Melbourne")
 NAME = boundaries.SUBURB_NAME_COLUMN
 
-# Display-only simplification, on top of the 20 m already baked into the
-# tracked polygons. At metro zoom the extra detail is invisible and only makes
-# the page heavier.
+# Display-only simplification, on top of the simplification already baked
+# into the tracked polygons (progress.SIMPLIFY_TOLERANCE). At metro zoom the
+# extra detail is invisible and only makes the page heavier. It is applied to
+# each polygon on its own, so neighbours on the map no longer meet exactly;
+# the numbers never use these shapes.
 DISPLAY_SIMPLIFY_METRES = 50
 
 # Sequential blue ramp, light -> dark, from the published palette. Bins are
@@ -380,7 +389,7 @@ def build_data(progress: progress_module.Progress) -> dict:
             if not per_run.empty
             else None
         ),
-        "min_points": progress.min_points,
+        "min_points": LEGACY_MIN_POINTS,
         "visited": [
             {
                 "suburb": display_name(str(suburb)),

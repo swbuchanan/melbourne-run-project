@@ -5,8 +5,10 @@ toy ``VMADMIN.gdb``, so it needs no ``data/``.
 """
 
 import geopandas as gpd
+import numpy as np
 import pytest
-from builders import write_locality_list
+import shapely
+from builders import from_metres, write_locality_list
 from shapely.geometry import Polygon, box
 
 from melbourne_run import boundaries, progress
@@ -158,3 +160,38 @@ def test_publish_rebuild_writes_the_listed_polygons(tmp_path, localities_csv):
 
     assert sorted(suburbs[NAME]) == MELBOURNE
     assert sorted(gpd.read_file(tracked)[NAME]) == MELBOURNE
+
+
+def neighbours_with_a_curved_shared_edge() -> gpd.GeoDataFrame:
+    """Two localities, 1 km either side of a curved boundary they share.
+
+    The eastern ring starts part-way along the shared edge. Simplifying each
+    polygon on its own then keeps different points of the curve in each, and
+    they overlap and gap along it by thousands of square metres.
+    """
+    ys = np.linspace(0, 2000, 81)
+    edge = list(zip(60 * np.sin(ys / 2000 * 3 * np.pi), ys, strict=True))
+    west = [(-1000, 0), *edge, (-1000, 2000)]
+    east = [(1000, 2000), *reversed(edge), (1000, 0)]
+    east = east[55:] + east[:55]
+    polygons = [
+        Polygon([(lon, lat) for lat, lon in from_metres(*ring)])
+        for ring in (west, east)
+    ]
+    return gpd.GeoDataFrame(
+        {NAME: ["WESTSIDE", "EASTSIDE"]}, geometry=polygons, crs="EPSG:4326"
+    )
+
+
+def test_publish_rebuild_keeps_shared_boundaries_shared(tmp_path):
+    neighbours = neighbours_with_a_curved_shared_edge()
+    neighbours.to_file(tmp_path / boundaries.SUBURBS_FILENAME, driver="GeoJSON")
+    path = write_locality_list(tmp_path / "localities.csv", list(neighbours[NAME]))
+
+    simplified = progress.build_publish_suburbs(tmp_path, localities_path=path)
+
+    original = neighbours.to_crs(boundaries.PROJECTED_CRS).geometry.to_numpy()
+    west, east = simplified.to_crs(boundaries.PROJECTED_CRS).geometry.to_numpy()
+    assert shapely.get_num_coordinates(west) < shapely.get_num_coordinates(original[0])
+    assert west.intersection(east).area < 1.0
+    assert shapely.union_all(original).area - west.union(east).area < 1.0
