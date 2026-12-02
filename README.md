@@ -107,10 +107,12 @@ It:
 
 1. runs `uv run melbourne-run sync`, which asks Strava only for activities newer than the store's newest run and adds the Melbourne runs among them to `tracked_data/melbourne_runs.json`;
 2. if any were added, commits the store to `master` as `github-actions[bot]`;
-3. if any were added, regenerates the map and numbers with `python -m melbourne_run.publish` and pushes the two files to the `published` branch, as a single commit that replaces the previous one.
+3. if `tracked_data/` differs from what the `published` branch was built from, regenerates the map and numbers with `python -m melbourne_run.publish` and pushes the two files to the `published` branch, as a single commit that replaces the previous one.
 
-With no new run it commits and publishes nothing.
-Running it by hand with **republish** ticked publishes even without a new run, for example after a change to `publish.py`; it also publishes when the `published` branch does not exist yet.
+Each published commit records which `tracked_data/` it was built from, so a store changed any other way, such as a run added by `melbourne-run update` and pushed by hand, is published on the next run too.
+With nothing new it commits and publishes nothing.
+Running it by hand with **republish** ticked publishes even when `tracked_data/` is unchanged, for example after a change to `publish.py`.
+Every run, including a re-run of a failed one, starts from the newest commit on `master`.
 
 The website is meant to take the files from there with a scheduled workflow of its own, which copies the `published` branch in and rebuilds the site.
 That workflow belongs in the swbuchanan.github.io repository and does not exist yet; until it does, publish with `melbourne-run update --site` as above.
@@ -154,7 +156,9 @@ The Strava API application's Authorization Callback Domain (at <https://www.stra
    https://www.strava.com/oauth/authorize?client_id=CLIENT_ID&response_type=code&redirect_uri=http://localhost&approval_prompt=force&scope=activity:read_all
    ```
 
-   `activity:read_all` reads every run, including those visible only to you; `activity:read` skips those.
+   `activity:read_all` reads every run, including those visible only to you, and the parts of each route that your Strava privacy settings hide.
+   The workflow commits whole traces to `tracked_data/melbourne_runs.json` in this public repository; only the published map is trimmed around home.
+   `activity:read` leaves both out, which moves each run's first point and can change the from-home count.
 2. The browser then fails to load a `http://localhost/?...&code=...` address.
    Copy the `code` value from it; it works once, for a few minutes.
 3. From the repository root, exchange it, reading the client id and secret from `.env`:
@@ -167,7 +171,7 @@ The Strava API application's Authorization Callback Domain (at <https://www.stra
 
    The reply's `refresh_token` is the new token.
 4. Put it in `.env` as `REFRESH_TOKEN`, and in the secret with `gh secret set REFRESH_TOKEN --repo swbuchanan/melbourne-run-project`.
-5. Re-run the failed workflow, or wait for the next day's run.
+5. Start a new run (Actions → Update runs → Run workflow), or wait for the next day's run.
 
 # Where data lives
 

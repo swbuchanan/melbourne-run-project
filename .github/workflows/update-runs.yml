@@ -1,8 +1,8 @@
 name: Update runs
 
 # Daily: add new Melbourne runs from Strava to tracked_data/melbourne_runs.json
-# and, when there are any, regenerate the published tracker onto the
-# `published` branch, where the website's own workflow picks it up.
+# and, whenever tracked_data/ differs from what was last published, regenerate
+# the tracker onto the `published` branch, where the website picks it up.
 # README.md, "Automatic updates", has the setup and the secrets it reads.
 
 on:
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       republish:
-        description: Regenerate and publish the tracker even if no new run is found
+        description: Regenerate and publish the tracker even if tracked_data/ is unchanged
         type: boolean
         default: false
 
@@ -39,8 +39,14 @@ jobs:
     permissions:
       contents: write # commit the run store; push the published branch
     steps:
+      # The branch tip, not the run's commit: a re-run of a failed run then
+      # starts from the store the bot committed since, instead of conflicting
+      # with it. No stored credentials: only the two push steps get the token.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          persist-credentials: false
 
       # uv installs the Python pinned in .python-version.
       - name: Set up uv
@@ -72,32 +78,39 @@ jobs:
         if: steps.sync.outputs.added != '0'
         env:
           ADDED: ${{ steps.sync.outputs.added }}
+          TOKEN: ${{ github.token }}
         run: |
           git add tracked_data/melbourne_runs.json
           git commit --quiet -m "chore(runs): add ${ADDED} run(s) from Strava"
           # Master may have moved since checkout; the store rarely conflicts.
-          git pull --rebase --quiet origin "$GITHUB_REF_NAME"
-          git push --quiet origin "HEAD:$GITHUB_REF_NAME"
+          git pull --rebase --quiet origin master
+          git push --quiet "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:master
 
-      - name: Check for the published branch
+      # The published commit records the tree id of the tracked_data/ it was
+      # built from, so a store changed any other way (a hand-pushed run, a
+      # boundary rebuild) is published too, not only runs this workflow adds.
+      - name: Check whether the published tracker is current
         id: published
         run: |
-          if git ls-remote --exit-code --heads origin "$PUBLISHED_BRANCH" > /dev/null; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
+          inputs="$(git rev-parse HEAD:tracked_data)"
+          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
+          if git fetch --quiet --depth 1 origin "refs/heads/$PUBLISHED_BRANCH" 2> /dev/null \
+            && git log -1 --format=%B FETCH_HEAD | grep -qxF "Tracked-Data: $inputs"; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
           else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "current=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Regenerate the tracker
         id: publish
-        if: >-
-          steps.sync.outputs.added != '0'
-          || inputs.republish
-          || steps.published.outputs.exists != 'true'
+        if: inputs.republish || steps.published.outputs.current != 'true'
         run: uv run python -m melbourne_run.publish
 
       - name: Push the tracker to the published branch
         if: steps.publish.outcome == 'success'
+        env:
+          INPUTS: ${{ steps.published.outputs.inputs }}
+          TOKEN: ${{ github.token }}
         run: |
           # One parentless commit holding just the two files, replacing the
           # previous one: the branch is a delivery slot, not a history.
@@ -105,13 +118,17 @@ jobs:
           git --work-tree=publish add --force melbourne_progress.html melbourne_progress.json
           tree="$(git write-tree)"
           source="$(git rev-parse HEAD)"
-          commit="$(git commit-tree "$tree" -m "Tracker generated from $GITHUB_REPOSITORY@$source")"
-          git push --force --quiet origin "$commit:refs/heads/$PUBLISHED_BRANCH"
+          commit="$(git commit-tree "$tree" \
+            -m "Tracker generated from $GITHUB_REPOSITORY@$source" \
+            -m "Tracked-Data: $INPUTS")"
+          git push --force --quiet "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$commit:refs/heads/$PUBLISHED_BRANCH"
           echo "Published $commit to $PUBLISHED_BRANCH"
 
-      # Runs even when a step above failed, so the rotation is never hidden.
+      # Runs even when a step above failed, so a rotation the sync reported is
+      # not hidden. A sync that fails after signing in reports nothing; the
+      # next run's refused sign-in then points at the same README section.
       - name: Fail if Strava replaced the refresh token
         if: always() && steps.sync.outputs.token_rotated == 'true'
         run: |
-          echo "::error title=Strava refresh token replaced::Strava issued a new refresh token and invalidated the one in the REFRESH_TOKEN secret. This run's new runs were saved and published, but the next run cannot sign in. Follow README.md, 'Getting a new Strava refresh token', and update the secret."
+          echo "::error title=Strava refresh token replaced::Strava issued a new refresh token and invalidated the one in the REFRESH_TOKEN secret, so the next run cannot sign in. Runs this run added were committed and published unless an earlier step failed. Follow README.md, 'Getting a new Strava refresh token', and update the secret."
           exit 1

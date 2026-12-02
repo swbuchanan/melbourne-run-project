@@ -51,13 +51,17 @@ Settled; revisit only with the owner.
 
 - **New: unattended updates.** `.github/workflows/update-runs.yml` runs daily at 12:23 UTC and by hand.
   It runs `uv run melbourne-run sync` (new in `main.py`), which wraps `strava_sync.sync` and writes `added=<count>` and `token_rotated=<true|false>` to `$GITHUB_OUTPUT`.
-  When runs were added it commits `tracked_data/melbourne_runs.json` to `master`, regenerates `publish/`, and force-pushes the two files to the `published` branch as one parentless commit.
+  When runs were added it commits `tracked_data/melbourne_runs.json` to `master`.
+  Whenever `tracked_data/` differs from the tree id recorded in the `published` branch's commit (a `Tracked-Data:` line), it regenerates `publish/` and force-pushes the two files there as one parentless commit, so a store changed by hand is published too.
   With nothing new it changes nothing; a manual run with `republish` publishes anyway.
+  It checks out the tip of `master`, so a re-run never conflicts with a store commit made since, and it stores no git credentials: only the two push steps get the token.
   It uses only the job's `GITHUB_TOKEN` with `contents: write`, and reads the Strava keys from three repository secrets.
 - **Strava's refresh tokens.** Strava's authentication documentation says every refresh returns a refresh token, which may be a new one, and that the old one stops working as soon as a new one is returned.
   Saving a replacement from the workflow would need a token that can write GitHub secrets, so it is not saved: the workflow keeps that run's new runs and then fails, naming the README's renewal steps.
   How often Strava replaces it in practice is not known yet; if the first daily runs show it happening routinely, saving it (with a token that can write this repository's secrets) is the next decision.
   The website pulls from the `published` branch, so this repository holds no credential for the website.
+- **Known gap, older code:** `strava_sync` skips an activity whose stream request fails and still succeeds; the next run asks only for activities after the store's newest run, so a skipped run that is older than one fetched later is not asked for again.
+  `melbourne-run update` locally picks it up from `gpx/`.
 - **Vendored `strava2gpx`:** a refused refresh (HTTP 400 or 401) now raises `StravaAuthError` instead of the generic error, and the "no access token" log names the reply's fields instead of printing the reply, which can hold token values.
 - **Website side, not in this repository:** the website needs its own scheduled workflow that copies the `published` branch in and starts its Hugo deploy; until it exists, `melbourne-run update --site` remains the way to publish.
 
