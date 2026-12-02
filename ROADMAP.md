@@ -81,9 +81,10 @@ Settled; revisit only with the owner.
   `build_publish_suburbs` now simplifies the suburbs together with `shapely.coverage_simplify` at tolerance 10, which leaves 0.5 m² of overlap in all.
   The boundaries move up to 36 m from the source (25 m at the 99th percentile), about as far as the old 20 m per-polygon simplification moved them (81 m and 29 m).
   On the tracked runs, visits and run counts then match the full-resolution boundaries exactly, and per-suburb kilometres agree within 0.06 km.
-- **What changed in the published numbers:** distance 273.5 → 273.6 km; South Yarra 18 → 19 runs (and 18 → 19 runs from home), from a 10 m clip on 2026-10-11 that kept no trackpoint inside.
-  Suburbs visited stay at 22 of 446, runs from home reach 20.
-  Per-suburb kilometres move by up to 0.4 km (Albert Park 10.4 → 10.8): the old end-point rule credited whole boundary-crossing segments to one side.
+- **What changed in the published numbers:** distance 273.5 → 273.6 km, from measuring in EPSG:7855; suburbs visited stay at 22 of 446, and runs from home reach 20.
+  On the tracked runs the line method by itself changes no real visit or run count: on the old polygons its only new visit was the false Blackburn one.
+  South Yarra goes 18 → 19 runs (and 18 → 19 from home) because of the rebuilt polygons: they follow the source more closely where a run on 2026-10-11 clips about 10 m of South Yarra, and the full-resolution boundaries count it too.
+  Per-suburb kilometres move by up to 0.4 km (Albert Park 10.4 → 10.8), partly from the line method, which splits each boundary-crossing segment where the old end-point rule credited it whole to one side, and partly from the boundaries moving.
 - The published JSON keeps its `min_points` key (always 1), so the file's shape is unchanged; nothing reads it, and it can be dropped with the site's next change.
 - **Not changed:** the map's display-only simplification (`publish.DISPLAY_SIMPLIFY_METRES`) still works one polygon at a time, so neighbouring suburbs on the map overlap and gap by a few square kilometres in all; the numbers never use those shapes.
 - **State at this entry:** 30 Melbourne runs, 273.6 km, 22 of 446 suburbs; 26 runs from home, reaching 20 suburbs.
