@@ -1,0 +1,117 @@
+name: Update runs
+
+# Daily: add new Melbourne runs from Strava to tracked_data/melbourne_runs.json
+# and, when there are any, regenerate the published tracker onto the
+# `published` branch, where the website's own workflow picks it up.
+# README.md, "Automatic updates", has the setup and the secrets it reads.
+
+on:
+  schedule:
+    # 12:23 UTC is late evening in Melbourne (23:23 AEDT, 22:23 AEST), after
+    # the day's runs; off the hour, when GitHub's scheduler is least loaded.
+    - cron: "23 12 * * *"
+  workflow_dispatch:
+    inputs:
+      republish:
+        description: Regenerate and publish the tracker even if no new run is found
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  # One run at a time, and never cancel one part-way: it may already have
+  # used the Strava refresh token.
+  group: update-runs
+  cancel-in-progress: false
+
+env:
+  UV_FROZEN: "1"
+  UV_NO_DEV: "1"
+  PUBLISHED_BRANCH: published
+
+jobs:
+  update:
+    # Only master holds the run store that gets published.
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # commit the run store; push the published branch
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # uv installs the Python pinned in .python-version.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+
+      - name: Install dependencies
+        run: uv sync
+
+      # Both the store commit and the published commit need an author.
+      - name: Configure the commit author
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Fetch new runs from Strava
+        id: sync
+        env:
+          STRAVA_CLIENT_ID: ${{ secrets.STRAVA_CLIENT_ID }}
+          STRAVA_CLIENT_SECRET: ${{ secrets.STRAVA_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.REFRESH_TOKEN }}
+        run: uv run melbourne-run sync --github-output "$GITHUB_OUTPUT"
+
+      - name: Explain a failed Strava sign-in
+        if: failure() && steps.sync.outcome == 'failure'
+        run: |
+          echo "::error title=Strava sync failed::See the 'Fetch new runs from Strava' step. If Strava refused the credentials, follow README.md, 'Getting a new Strava refresh token', and update the REFRESH_TOKEN secret."
+
+      - name: Commit the run store
+        if: steps.sync.outputs.added != '0'
+        env:
+          ADDED: ${{ steps.sync.outputs.added }}
+        run: |
+          git add tracked_data/melbourne_runs.json
+          git commit --quiet -m "chore(runs): add ${ADDED} run(s) from Strava"
+          # Master may have moved since checkout; the store rarely conflicts.
+          git pull --rebase --quiet origin "$GITHUB_REF_NAME"
+          git push --quiet origin "HEAD:$GITHUB_REF_NAME"
+
+      - name: Check for the published branch
+        id: published
+        run: |
+          if git ls-remote --exit-code --heads origin "$PUBLISHED_BRANCH" > /dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Regenerate the tracker
+        id: publish
+        if: >-
+          steps.sync.outputs.added != '0'
+          || inputs.republish
+          || steps.published.outputs.exists != 'true'
+        run: uv run python -m melbourne_run.publish
+
+      - name: Push the tracker to the published branch
+        if: steps.publish.outcome == 'success'
+        run: |
+          # One parentless commit holding just the two files, replacing the
+          # previous one: the branch is a delivery slot, not a history.
+          export GIT_INDEX_FILE="$RUNNER_TEMP/published.index"
+          git --work-tree=publish add --force melbourne_progress.html melbourne_progress.json
+          tree="$(git write-tree)"
+          source="$(git rev-parse HEAD)"
+          commit="$(git commit-tree "$tree" -m "Tracker generated from $GITHUB_REPOSITORY@$source")"
+          git push --force --quiet origin "$commit:refs/heads/$PUBLISHED_BRANCH"
+          echo "Published $commit to $PUBLISHED_BRANCH"
+
+      # Runs even when a step above failed, so the rotation is never hidden.
+      - name: Fail if Strava replaced the refresh token
+        if: always() && steps.sync.outputs.token_rotated == 'true'
+        run: |
+          echo "::error title=Strava refresh token replaced::Strava issued a new refresh token and invalidated the one in the REFRESH_TOKEN secret. This run's new runs were saved and published, but the next run cannot sign in. Follow README.md, 'Getting a new Strava refresh token', and update the secret."
+          exit 1

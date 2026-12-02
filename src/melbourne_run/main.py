@@ -4,6 +4,10 @@ The day-to-day job is "I went for a run, update everything", which touches
 three things in order - the GPX archive, the tracked run store, and the
 published artefacts. ``update`` does all three so none of them can be
 forgotten, and each step is skippable for the times you only want one.
+
+``sync`` is the unattended half, for the scheduled workflow: it adds new
+Strava runs straight to the store, without ``gpx/``, and reports what it did
+so the workflow can decide whether anything needs committing or publishing.
 """
 
 import argparse
@@ -14,8 +18,13 @@ from pathlib import Path
 
 from . import progress as progress_module
 from . import publish, run_store
+from .strava2gpx import Strava2GPXError, StravaAuthError
 
 SITE_COPY_SCRIPT = Path("scripts/update-melbourne-runs.sh")
+
+# Where the README explains how to get a new refresh token; every message
+# about a refused or rotated token points there.
+REFRESH_TOKEN_HELP = "README.md, 'Getting a new Strava refresh token'"
 
 
 def _heading(text: str) -> None:
@@ -106,6 +115,58 @@ def update(args) -> int:
     return 0
 
 
+def _write_outputs(path: str, outputs: dict[str, str]) -> None:
+    """Append ``key=value`` lines in the format of GitHub's ``$GITHUB_OUTPUT``."""
+    with open(path, "a", encoding="utf-8") as file:
+        file.writelines(f"{key}={value}\n" for key, value in outputs.items())
+
+
+def sync(args) -> int:
+    """Add new Melbourne runs from Strava to the store, without ``gpx/``.
+
+    Never prints a token. When Strava rotates the refresh token, the new one
+    exists only in this process, so the runs fetched are still saved and the
+    rotation is reported as ``token_rotated=true`` for the caller to act on.
+    """
+    try:
+        # strava_sync reads the credentials when it is imported.
+        from . import strava_sync
+    except RuntimeError as error:
+        # config.py names a missing variable without its value.
+        print(f"{error} Set it in .env or the environment.", file=sys.stderr)
+        return 1
+
+    try:
+        _, added, rotated = asyncio.run(strava_sync.sync(args.store))
+    except StravaAuthError as error:
+        print(
+            f"{error}. If STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET are "
+            f"right, the refresh token (REFRESH_TOKEN) has been replaced or "
+            f"revoked; get a new one as described in {REFRESH_TOKEN_HELP}.",
+            file=sys.stderr,
+        )
+        return 1
+    except Strava2GPXError as error:
+        print(f"Could not reach Strava: {error}", file=sys.stderr)
+        return 1
+
+    for run in added:
+        print(f"  + {run.id}")
+    if rotated:
+        print(
+            "Strava issued a new refresh token and invalidated the old one. "
+            "It was not saved, so REFRESH_TOKEN no longer works; get a new "
+            f"one as described in {REFRESH_TOKEN_HELP}.",
+            file=sys.stderr,
+        )
+    if args.github_output:
+        _write_outputs(
+            args.github_output,
+            {"added": str(len(added)), "token_rotated": str(bool(rotated)).lower()},
+        )
+    return 0
+
+
 def status(args) -> int:
     """Print the current numbers without touching anything."""
     print(progress_module.compute().summary())
@@ -143,6 +204,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="root of the swbuchanan.github.io checkout; copy the artefacts in",
     )
     update_parser.set_defaults(func=update)
+
+    sync_parser = commands.add_parser(
+        "sync",
+        help="add new Strava runs to the run store only, for unattended use",
+    )
+    sync_parser.add_argument(
+        "--store",
+        default=run_store.DEFAULT_STORE_PATH,
+        help=f"the run store to update (default: {run_store.DEFAULT_STORE_PATH})",
+    )
+    sync_parser.add_argument(
+        "--github-output",
+        metavar="FILE",
+        help="append added=<count> and token_rotated=<true|false> to FILE, "
+        "as GitHub Actions' $GITHUB_OUTPUT expects",
+    )
+    sync_parser.set_defaults(func=sync)
 
     status_parser = commands.add_parser(
         "status", help="print the current progress numbers and exit"

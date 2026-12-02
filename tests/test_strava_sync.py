@@ -1,10 +1,10 @@
 """strava_sync's activity filters, and sync() against a stub Strava client.
 
-The stub replaces the whole Strava2GPX class, so no HTTP session is opened.
+The stub (``stub_strava`` in conftest.py) replaces the whole Strava2GPX class,
+so no HTTP session is opened.
 """
 
 import asyncio
-from typing import ClassVar
 
 import pytest
 from builders import utc
@@ -13,47 +13,6 @@ from melbourne_run import boundaries, run_store, strava_sync
 
 SOUTHBANK = list(boundaries.HOME_LATLON)
 CANBERRA = [-35.2809, 149.1300]
-
-
-class StubStrava:
-    """Just enough of Strava2GPX for sync(): one page of activities, then none."""
-
-    activities: ClassVar[list[dict]] = []
-    streams_by_id: ClassVar[dict[int, list]] = {}
-    instances: ClassVar[list["StubStrava"]] = []
-
-    def __init__(self, client_id, client_secret, refresh_token):
-        self.refresh_token = refresh_token
-        self.refresh_token_rotated = False
-        self.streams = {"latlng": 1, "altitude": 1, "heartrate": 0}
-        self.requested_after = []
-        self.closed = False
-        self.instances.append(self)
-
-    async def connect(self):
-        pass
-
-    async def get_strava_activities(self, page=1, after=None):
-        self.requested_after.append(after)
-        return list(self.activities) if page == 1 else []
-
-    async def get_data_stream(self, activity_id):
-        return {"latlng": {"data": self.streams_by_id.get(activity_id, [])}}
-
-    async def close(self):
-        self.closed = True
-
-
-@pytest.fixture
-def stub_strava(monkeypatch):
-    # A fresh subclass per test, so no class-level state leaks between tests.
-    class Stub(StubStrava):
-        activities: ClassVar[list[dict]] = []
-        streams_by_id: ClassVar[dict[int, list]] = {}
-        instances: ClassVar[list[StubStrava]] = []
-
-    monkeypatch.setattr(strava_sync, "Strava2GPX", Stub)
-    return Stub
 
 
 def activity(activity_id, start="2026-11-04T19:30:00Z", **fields):
@@ -115,6 +74,14 @@ def test_sync_adds_new_melbourne_runs_only(stub_strava, tmp_path):
     assert new.coords == [(-37.82, 144.96), (-37.82, 144.965)]  # decimated
     assert run_store.load(store) == runs == [existing, new]
     assert rotated is None
+
+
+def test_sync_returns_a_rotated_refresh_token(stub_strava, tmp_path):
+    stub_strava.rotated_token = "rotated-dummy"
+
+    _, _, rotated = asyncio.run(strava_sync.sync(tmp_path / "store.json"))
+
+    assert rotated == "rotated-dummy"
 
 
 def test_sync_asks_only_for_activities_after_the_newest_run(stub_strava, tmp_path):

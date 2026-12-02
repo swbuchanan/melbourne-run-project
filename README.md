@@ -15,7 +15,8 @@ I also intend to develop a framework to help me plan my routes in an optimal way
 - **The progress tracker** counts runs, kilometres, and suburbs visited and remaining, and publishes a map and the numbers to the website (`progress.py`, `run_store.py`, `publish.py`, and the `melbourne-run` command).
   It also records which runs start from home, and counts the suburbs those runs reach alongside the totals; see [Runs from home](#runs-from-home).
 - **Strava download**: new runs download from Strava into `gpx/` (`all_activity_getter.py`, with a modified copy of `strava2gpx`), and `past_route_plotter.py` maps every run.
-- **Not built yet**: pathfinding to the remaining suburbs, and regenerating the tracker unattended.
+- **Automatic updates**: a daily GitHub Actions workflow adds new Melbourne runs from Strava to the tracked run store and republishes the map and numbers; see [Automatic updates](#automatic-updates).
+- **Not built yet**: pathfinding to the remaining suburbs.
 
 Run `uv run melbourne-run status` for the current numbers.
 `ROADMAP.md` has the plan, the status of each phase and a dated progress log.
@@ -42,6 +43,7 @@ Copy `.env.example` to `.env` at the repository root and fill in:
 
 Environment variables of the same names take priority over `.env`.
 `.env` is gitignored; never commit it.
+The scheduled workflow reads the same three values from GitHub secrets; see [Automatic updates](#automatic-updates).
 
 # What counts as Melbourne
 
@@ -95,6 +97,78 @@ Without `--site`, it prints the command that copies them in.
 The first fetch on a new machine downloads every run in the Strava account.
 It stops cleanly if it reaches Strava's daily rate limit; run it again the next day to continue.
 
+The daily workflow keeps the tracked run store and the website current without this command, but it never writes `gpx/`.
+Run `update` locally now and then to fill `gpx/` in, since it is the only copy of every run.
+
+# Automatic updates
+
+`.github/workflows/update-runs.yml` runs every day at 12:23 UTC (late evening in Melbourne), and on demand from the repository's Actions tab.
+It:
+
+1. runs `uv run melbourne-run sync`, which asks Strava only for activities newer than the store's newest run and adds the Melbourne runs among them to `tracked_data/melbourne_runs.json`;
+2. if any were added, commits the store to `master` as `github-actions[bot]`;
+3. if any were added, regenerates the map and numbers with `python -m melbourne_run.publish` and pushes the two files to the `published` branch, as a single commit that replaces the previous one.
+
+With no new run it commits and publishes nothing.
+Running it by hand with **republish** ticked publishes even without a new run, for example after a change to `publish.py`; it also publishes when the `published` branch does not exist yet.
+
+The website is meant to take the files from there with a scheduled workflow of its own, which copies the `published` branch in and rebuilds the site.
+That workflow belongs in the swbuchanan.github.io repository and does not exist yet; until it does, publish with `melbourne-run update --site` as above.
+This repository holds no credentials for the website, and the website needs none for this public repository.
+
+## Setting it up
+
+Add three repository secrets, with the same values as `.env`, under Settings → Secrets and variables → Actions → New repository secret, or with the GitHub CLI, which prompts for each value without echoing it:
+
+```sh
+gh secret set STRAVA_CLIENT_ID --repo swbuchanan/melbourne-run-project
+gh secret set STRAVA_CLIENT_SECRET --repo swbuchanan/melbourne-run-project
+gh secret set REFRESH_TOKEN --repo swbuchanan/melbourne-run-project
+```
+
+Then open Actions → Update runs → Run workflow once, to create the `published` branch.
+The workflow needs no other token: it commits and pushes with the job's own `GITHUB_TOKEN`, which it grants only `contents: write`.
+
+## When it fails
+
+GitHub emails a failed scheduled run to whoever last changed the workflow's schedule, and the run shows the reason as an annotation.
+
+- **Strava refused the credentials.** The refresh token in `REFRESH_TOKEN` no longer works; follow [Getting a new Strava refresh token](#getting-a-new-strava-refresh-token).
+- **Strava replaced the refresh token.** Strava's documentation says any refresh may return a new refresh token, which invalidates the old one at once.
+  The workflow cannot save a new token into a GitHub secret, so it keeps and publishes that run's new runs, then fails so the next run is not a surprise.
+  Get a new token as below.
+  How often Strava does this in practice is not known yet; the first few daily runs will show it.
+- **Pushing the store failed.** Someone changed `tracked_data/melbourne_runs.json` on `master` during the run; the next day's run fetches the same runs again.
+
+`.env` and the `REFRESH_TOKEN` secret hold the same refresh token, and neither the workflow nor `melbourne-run update` saves a replacement, so a replaced token stops both; update both with the new one.
+
+GitHub pauses scheduled workflows in a public repository after 60 days without activity in it, and emails a warning first; a commit, or re-enabling the workflow from the Actions tab, starts it again.
+
+## Getting a new Strava refresh token
+
+The Strava API application's Authorization Callback Domain (at <https://www.strava.com/settings/api>) must be `localhost`.
+
+1. Open this in a browser signed in to Strava, with your client id in place of `CLIENT_ID`, and authorise:
+
+   ```text
+   https://www.strava.com/oauth/authorize?client_id=CLIENT_ID&response_type=code&redirect_uri=http://localhost&approval_prompt=force&scope=activity:read_all
+   ```
+
+   `activity:read_all` reads every run, including those visible only to you; `activity:read` skips those.
+2. The browser then fails to load a `http://localhost/?...&code=...` address.
+   Copy the `code` value from it; it works once, for a few minutes.
+3. From the repository root, exchange it, reading the client id and secret from `.env`:
+
+   ```sh
+   (set -a; . ./.env; curl -s https://www.strava.com/oauth/token \
+     -d client_id="$STRAVA_CLIENT_ID" -d client_secret="$STRAVA_CLIENT_SECRET" \
+     -d grant_type=authorization_code -d code=PASTE_CODE_HERE)
+   ```
+
+   The reply's `refresh_token` is the new token.
+4. Put it in `.env` as `REFRESH_TOKEN`, and in the secret with `gh secret set REFRESH_TOKEN --repo swbuchanan/melbourne-run-project`.
+5. Re-run the failed workflow, or wait for the next day's run.
+
 # Where data lives
 
 | Path | In git | What it holds |
@@ -103,7 +177,7 @@ It stops cleanly if it reaches Strava's daily rate limit; run it again the next 
 | `graph_overrides.csv` | yes | Hand-edited corrections to the street graph |
 | `gpx/` | no | Every run downloaded from Strava, anywhere in the world; the only copy, so back it up separately |
 | `data/` | no | The Vicmap Admin geodatabase `VMADMIN.gdb` and the caches derived from it, such as `suburbs.geojson` and `street_graph.graphml` |
-| `publish/` | no | The generated map and numbers handed to the website |
+| `publish/` | no | The generated map and numbers handed to the website; the workflow pushes them to the `published` branch |
 | `cache/` | no | osmnx's cache of OpenStreetMap (Overpass) responses; regenerated on demand |
 
 A fresh clone has only the tracked files, which is enough for `status`, `update --no-fetch` and the tests.
