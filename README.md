@@ -230,8 +230,3 @@ To have git strip notebooks on commit while keeping outputs in your working copy
 ```sh
 uv run nbstripout --install
 ```
-
-# Project journal
-
-- First step is setting up the maps
-- I need to get data from victoria govt showing the neighborhoods and the roads
