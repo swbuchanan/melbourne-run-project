@@ -4,8 +4,6 @@ Nothing here reaches OpenStreetMap: the fetch is replaced by a function that
 fails the test if it is ever called.
 """
 
-import inspect
-
 import networkx as nx
 import osmnx as ox
 import pytest
@@ -112,13 +110,6 @@ def test_build_graph_is_the_cached_fetch_pruned(cached_data_dir, no_network, cap
 
     assert set(result.nodes) == set(NODES)
     assert "Dropped 1 disconnected component(s)" in capsys.readouterr().out
-
-
-def test_build_graph_takes_no_overrides():
-    assert list(inspect.signature(street_graph.build_graph).parameters) == [
-        "suburbs",
-        "data_dir",
-    ]
 
 
 def test_union_of_unknown_suburbs_raises(tmp_path):

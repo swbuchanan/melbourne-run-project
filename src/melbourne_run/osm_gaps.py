@@ -336,12 +336,17 @@ def fetch_osm_ways(polygon) -> gpd.GeoDataFrame:
     """Every way matching :data:`OSM_TAGS` within ``polygon`` (EPSG:4326).
 
     Read-only Overpass queries through osmnx, cached in ``cache/``.
+    The graph's area always holds mapped ways, so an empty answer is a
+    failed request and raises rather than reporting every place as unmapped.
     """
     print("Fetching the mapped ways for the graph's area from OSM...")
     try:
         return ox.features_from_polygon(query_polygon(polygon), OSM_TAGS)
-    except InsufficientResponseError:
-        return _no_features()
+    except InsufficientResponseError as err:
+        raise RuntimeError(
+            "No mapped OSM ways came back for the graph's area. That means the "
+            "Overpass request failed, not that OSM is empty there; try again later."
+        ) from err
 
 
 def _no_features() -> gpd.GeoDataFrame:
@@ -1075,6 +1080,11 @@ def summary(report: Report) -> str:
     if exclusions:
         lines.append("What excludes the main way of each excluded-by-tags place:")
         lines += [f"  {reason}: {n}" for reason, n in exclusions.items()]
+    if report.candidates:
+        lines.append(
+            f"They were checked against {report.osm_way_count} mapped OSM way(s) "
+            "fetched for the graph's area."
+        )
     if report.graph_created:
         lines.append(f"The graph was fetched from OSM on {report.graph_created}.")
     return "\n".join(lines)

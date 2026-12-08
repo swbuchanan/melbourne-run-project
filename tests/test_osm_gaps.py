@@ -15,6 +15,7 @@ a different kind of gap:
 import csv
 import json
 import re
+import subprocess
 import sys
 from datetime import timedelta
 
@@ -32,6 +33,7 @@ from builders import (
     route_lines,
     utc,
 )
+from osmnx._errors import InsufficientResponseError
 from shapely.geometry import LineString, Polygon
 
 from melbourne_run import main as cli
@@ -469,6 +471,7 @@ def test_summary(report):
     assert "2 of them worth checking in OSM" in text
     assert "  Excluded by tags: 1" in text
     assert "  highway=cycleway: 1" in text
+    assert f"checked against {len(OSM_WAYS)} mapped OSM way(s)" in text
 
 
 # --- Output ------------------------------------------------------------------
@@ -594,10 +597,25 @@ def test_the_real_fetch_queries_the_simplified_outline(monkeypatch):
     assert len(ways) == len(OSM_WAYS) + 1
 
 
+def test_a_fetch_with_no_ways_stops_rather_than_reporting_none_mapped(monkeypatch):
+    def features_from_polygon(polygon, tags):
+        raise InsufficientResponseError("No matching features.")
+
+    monkeypatch.setattr(ox, "features_from_polygon", features_from_polygon)
+
+    with pytest.raises(RuntimeError, match="Overpass request failed"):
+        osm_gaps.fetch_osm_ways(AREA)
+
+
 def test_outputs_stay_under_the_ignored_data_dir():
     assert osm_gaps.DEFAULT_OUTPUT_DIR.is_relative_to(paths.DATA_DIR)
-    ignored = (paths.REPO_ROOT / ".gitignore").read_text().splitlines()
-    assert "data/" in ignored
+    csv_path = paths.DATA_DIR / "osm_gaps" / "osm_gaps.csv"
+    checked = subprocess.run(
+        ["git", "check-ignore", "--no-index", "--quiet", str(csv_path)],
+        cwd=paths.REPO_ROOT,
+        check=False,
+    )
+    assert checked.returncode == 0
 
 
 # --- The whole command -------------------------------------------------------
