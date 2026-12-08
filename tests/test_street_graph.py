@@ -300,3 +300,24 @@ def test_union_buffers_the_requested_suburbs(tmp_path):
     west, _, _, north = polygon.bounds
     assert west == pytest.approx(144.90 - 0.00085, abs=1e-4)
     assert north == pytest.approx(-37.88 + 0.00068, abs=1e-4)
+
+
+def test_the_report_lists_only_the_largest_dropped_components(capsys):
+    dropped = [
+        {
+            "node_count": size,
+            "centroid_lat": -37.7,
+            "centroid_lon": 145.0,
+            "sample_node": size,
+            "sample_lat": -37.7,
+            "sample_lon": 145.0,
+        }
+        for size in range(street_graph.REPORTED_COMPONENTS + 2, 0, -1)
+    ]
+
+    street_graph._report_dropped_components(dropped)
+
+    out = capsys.readouterr().out
+    assert out.count("  component ") == street_graph.REPORTED_COMPONENTS
+    assert f"Dropped {len(dropped)} disconnected component(s)" in out
+    assert out.endswith("  ...and 2 smaller one(s).\n")
