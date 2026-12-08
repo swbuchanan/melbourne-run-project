@@ -21,7 +21,6 @@ TRACKED_DATA = REPO_ROOT / "tracked_data"
 TRACKED_RUNS = TRACKED_DATA / "melbourne_runs.json"
 TRACKED_SUBURBS = TRACKED_DATA / "suburbs_publish.geojson"
 TRACKED_LOCALITIES = TRACKED_DATA / "melbourne_localities.csv"
-TRACKED_OVERRIDES = REPO_ROOT / "graph_overrides.csv"
 
 
 def utc(*args) -> datetime:

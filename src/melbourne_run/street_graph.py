@@ -1,19 +1,19 @@
 """Route-planning street graph for the suburbs explored so far.
 
-Two layers, kept separate on purpose (see ROADMAP.md Phase 2):
+The graph is OpenStreetMap's walk network and nothing else (see ROADMAP.md
+Phase 2): pulled via osmnx as a single combined fetch over the union of the
+requested suburbs' boundary polygons, cached to ``data/street_graph.graphml``
+(gitignored, cheap to rebuild), then pruned to its largest connected
+component. Caching is all-or-nothing on the exact suburb list: fetching a
+different list re-fetches the whole combined area, since a per-suburb fetch
+is what caused disconnected duplicate nodes at suburb seams.
 
-- A regenerable **base graph** pulled from OpenStreetMap via osmnx as a
-  single combined fetch over the union of the requested suburbs' boundary
-  polygons, cached to ``data/street_graph.graphml`` (gitignored, cheap to
-  rebuild). Caching is all-or-nothing on the exact suburb list: fetching a
-  different list re-fetches the whole combined area, since a per-suburb
-  fetch is what caused disconnected duplicate nodes at suburb seams.
-- A small hand-maintained **overrides** CSV (``graph_overrides.csv`` at the
-  repo root, git-tracked) for real-world corrections - closed paths, missing
-  connections - that don't show up in OSM data.
+There are no local corrections. Where the real world and OSM disagree, the
+fix belongs in OpenStreetMap itself; ``melbourne-run osm-gaps``
+(:mod:`melbourne_run.osm_gaps`) lists the places the runs suggest one, for
+the owner to check and submit by hand.
 
-:func:`build_graph` combines the two, keeps only the largest connected
-component, and is what Phases 3-4 should use.
+:func:`build_graph` is what Phase 4 should use.
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ from pathlib import Path
 import geopandas as gpd
 import networkx as nx
 import osmnx as ox
-import pandas as pd
 
 from . import boundaries, paths
 
@@ -47,13 +46,6 @@ UNION_BUFFER_METERS = 75
 PROJECTED_CRS = "EPSG:7855"  # GDA2020 / MGA zone 55 - metres, suits Melbourne.
 
 GRAPHML_FILENAME = "street_graph.graphml"
-# The notebooks append rows through this name.
-DEFAULT_OVERRIDES_PATH = paths.GRAPH_OVERRIDES_CSV
-
-OVERRIDE_COLUMNS = ["action", "node_a", "node_b", "lat", "lon", "reason", "date"]
-REMOVE_ACTIONS = {"remove_edge", "close_path"}
-ADD_ACTIONS = {"add_edge"}
-OVERRIDE_ACTIONS = REMOVE_ACTIONS | ADD_ACTIONS
 
 # Every Vicmap locality whose polygon intersects a 10km circle centered on
 # Southbank's centroid (see boundaries.load_suburbs), nearest first. A
@@ -166,9 +158,13 @@ SUBURBS_WITHIN_10KM_OF_SOUTHBANK = [
 ]
 
 
-def _union_suburb_polygon(suburbs: list[str], data_dir: Path):
-    """Dissolve ``suburbs``' boundary polygons into one buffered polygon."""
-    all_suburbs = boundaries.load_suburbs(data_dir=data_dir)
+def suburbs_polygon(suburbs: list[str], data_dir: Path | str = paths.DATA_DIR):
+    """The union of ``suburbs``' boundary polygons, in EPSG:4326, unbuffered.
+
+    This is the area the graph for ``suburbs`` is complete over: the fetch
+    reaches :data:`UNION_BUFFER_METERS` beyond it.
+    """
+    all_suburbs = boundaries.load_suburbs(data_dir=Path(data_dir))
     requested = {suburb.upper() for suburb in suburbs}
 
     selected = all_suburbs[all_suburbs[boundaries.SUBURB_NAME_COLUMN].isin(requested)]
@@ -177,16 +173,21 @@ def _union_suburb_polygon(suburbs: list[str], data_dir: Path):
         raise ValueError(
             f"Unknown suburb(s), not found in boundaries data: {sorted(missing)}"
         )
+    return selected.union_all()
 
-    unioned = selected.union_all()
-    buffered = (
-        gpd.GeoSeries([unioned], crs="EPSG:4326")
+
+def fetch_polygon(suburbs: list[str], data_dir: Path | str = paths.DATA_DIR):
+    """The polygon the graph for ``suburbs`` is fetched over, in EPSG:4326.
+
+    :func:`suburbs_polygon` buffered by :data:`UNION_BUFFER_METERS`.
+    """
+    return (
+        gpd.GeoSeries([suburbs_polygon(suburbs, data_dir)], crs="EPSG:4326")
         .to_crs(PROJECTED_CRS)
         .buffer(UNION_BUFFER_METERS)
         .to_crs("EPSG:4326")
         .iloc[0]
     )
-    return buffered
 
 
 def _fetch_combined_graph(polygon) -> nx.MultiDiGraph:
@@ -226,7 +227,7 @@ def fetch_base_graph(
         if _cached_suburb_set(cached) == requested:
             return cached
 
-    polygon = _union_suburb_polygon(requested, data_dir=data_dir)
+    polygon = fetch_polygon(requested, data_dir=data_dir)
     print(f"Fetching combined walk network for {len(requested)} suburb(s) from OSM...")
     graph = _fetch_combined_graph(polygon)
     graph.graph["suburb_set"] = json.dumps(requested)
@@ -237,110 +238,6 @@ def fetch_base_graph(
 
     data_dir.mkdir(parents=True, exist_ok=True)
     ox.save_graphml(graph, graphml_path)
-    return graph
-
-
-def _parse_node_id(value):
-    """OSM node ids are ints; hand-added nodes may use a plain string label."""
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return str(value)
-
-
-def load_overrides(overrides_path: Path | str = DEFAULT_OVERRIDES_PATH) -> pd.DataFrame:
-    overrides_path = Path(overrides_path)
-    if not overrides_path.exists():
-        return pd.DataFrame(columns=OVERRIDE_COLUMNS)
-    return pd.read_csv(overrides_path)
-
-
-def _remove_edges(graph: nx.MultiDiGraph, node_a, node_b, overrides_path) -> None:
-    removed_any = False
-    for u, v in ((node_a, node_b), (node_b, node_a)):
-        if not graph.has_edge(u, v):
-            continue
-        for key in list(graph[u][v]):
-            graph.remove_edge(u, v, key)
-            removed_any = True
-
-    if not removed_any:
-        print(
-            f"Override in {overrides_path}: no edge between {node_a} and {node_b} "
-            "to remove - skipping."
-        )
-
-
-def _add_edge(graph: nx.MultiDiGraph, row, overrides_path) -> None:
-    node_a, node_b = _parse_node_id(row["node_a"]), _parse_node_id(row["node_b"])
-    lat, lon = row.get("lat"), row.get("lon")
-    has_coords = pd.notna(lat) and pd.notna(lon)
-
-    for node in (node_a, node_b):
-        if node in graph:
-            continue
-        if not has_coords:
-            print(
-                f"Override in {overrides_path}: node {node} isn't in the graph and "
-                "no lat/lon was given to create it - skipping this row."
-            )
-            return
-        graph.add_node(
-            node, y=float(lat), x=float(lon), street_count=1, highway="user_added"
-        )
-
-    length_m = ox.distance.great_circle(
-        graph.nodes[node_a]["y"],
-        graph.nodes[node_a]["x"],
-        graph.nodes[node_b]["y"],
-        graph.nodes[node_b]["x"],
-    )
-    edge_data = {
-        "highway": "user_added",
-        "oneway": False,
-        "length": length_m,
-        "reason": row.get("reason"),
-    }
-    graph.add_edge(node_a, node_b, **edge_data)
-    graph.add_edge(node_b, node_a, **edge_data)
-
-
-def apply_overrides(
-    graph: nx.MultiDiGraph,
-    overrides_path: Path | str = DEFAULT_OVERRIDES_PATH,
-) -> nx.MultiDiGraph:
-    """Apply hand-maintained corrections from ``overrides_path`` to ``graph``.
-
-    Reads a CSV of ``action`` (``add_edge`` / ``remove_edge`` / ``close_path``),
-    ``node_a``, ``node_b``, optional ``lat``/``lon`` (to create a node that
-    isn't in the OSM data yet), ``reason`` and ``date``. A missing file means
-    no overrides have been recorded yet, so ``graph`` is returned unmodified.
-    Edges are treated as bidirectional, matching how a runner can use a path
-    in either direction. Rows referencing nodes that can't be resolved are
-    skipped with a printed warning rather than failing the whole build.
-    """
-    overrides_path = Path(overrides_path)
-    overrides = load_overrides(overrides_path)
-    graph = graph.copy()
-
-    for _, row in overrides.iterrows():
-        action = row["action"]
-        if action not in OVERRIDE_ACTIONS:
-            raise ValueError(
-                f"Unknown override action {action!r} in {overrides_path}. "
-                f"Expected one of {sorted(OVERRIDE_ACTIONS)}."
-            )
-
-        if action in REMOVE_ACTIONS:
-            _remove_edges(
-                graph,
-                _parse_node_id(row["node_a"]),
-                _parse_node_id(row["node_b"]),
-                overrides_path,
-            )
-        else:
-            _add_edge(graph, row, overrides_path)
-
     return graph
 
 
@@ -372,8 +269,8 @@ def prune_to_largest_component(
     other component (node count, centroid, a sample node) - a node you can't
     route to or from is useless for route planning anyway, but the summaries
     are enough to look a dropped pocket up on a map and decide whether it's a
-    genuine gap worth a ``graph_overrides.csv`` row (a missing footbridge, a
-    closed-off shortcut) or just a real-world dead end.
+    genuine gap in OpenStreetMap (a missing footbridge, a path that never
+    joins the street it meets) or just a real-world dead end.
     """
     components = sorted(nx.weakly_connected_components(graph), key=len, reverse=True)
     if not components:
@@ -392,8 +289,8 @@ def _report_dropped_components(dropped: list[dict]) -> None:
     total = sum(d["node_count"] for d in dropped)
     print(
         f"Dropped {len(dropped)} disconnected component(s) ({total:,} node(s) total) - "
-        "kept only the largest for route planning. Inspect these and add "
-        "graph_overrides.csv rows for genuine gaps:"
+        "kept only the largest for route planning. `melbourne-run osm-gaps` "
+        "lists the ones the runs cross:"
     )
     for i, d in enumerate(dropped[:REPORTED_COMPONENTS]):
         print(
@@ -408,15 +305,13 @@ def _report_dropped_components(dropped: list[dict]) -> None:
 def build_graph(
     suburbs: list[str],
     data_dir: Path | str = paths.DATA_DIR,
-    overrides_path: Path | str = DEFAULT_OVERRIDES_PATH,
 ) -> nx.MultiDiGraph:
-    """Base OSM graph for ``suburbs`` plus hand-edited overrides - the graph Phases 3-4 use.
+    """The OSM walk network for ``suburbs`` - the graph Phase 4 routes on.
 
     Only the largest connected component is returned; smaller ones are
     dropped (and reported) since they can't be routed to/from anyway.
     """
     graph = fetch_base_graph(suburbs, data_dir=data_dir)
-    graph = apply_overrides(graph, overrides_path=overrides_path)
     graph, dropped = prune_to_largest_component(graph)
     _report_dropped_components(dropped)
     return graph
