@@ -17,7 +17,6 @@ the long street 5-6, with no intersection inside it; and OUTSIDE, which no
 street reaches. Nothing here reads ``data/`` or reaches OpenStreetMap.
 """
 
-import json
 import math
 import subprocess
 import sys
@@ -345,44 +344,20 @@ def test_gpx_holds_the_run_there_and_back(near_route, tmp_path):
     assert points[0] == points[-1]
 
 
-def test_geojson_holds_the_run_there_and_back(near_route, tmp_path):
-    path = planner.write_geojson(near_route, tmp_path / "near.geojson", "Near and back")
-
-    (feature,) = json.loads(path.read_text())["features"]
-    assert feature["geometry"]["type"] == "LineString"
-    coordinates = [(lat, lon) for lon, lat in feature["geometry"]["coordinates"]]
-    np.testing.assert_allclose(coordinates, near_route.out_and_back, atol=1e-6)
-    assert feature["properties"] == {
-        "name": "Near and back",
-        "suburb": "NEAR",
-        "km_one_way": pytest.approx(NEAR_M / 1000, abs=1e-3),
-        "km_out_and_back": pytest.approx(2 * NEAR_M / 1000, abs=1e-3),
-    }
-
-
 @pytest.mark.parametrize(
-    ("suburb", "route_format", "expected"),
+    ("suburb", "expected"),
     [
-        ("EAST MELBOURNE", "gpx", "east-melbourne.gpx"),
-        (
-            "BELLFIELD (GREATER MELBOURNE)",
-            "geojson",
-            "bellfield-greater-melbourne.geojson",
-        ),
+        ("EAST MELBOURNE", "east-melbourne.gpx"),
+        ("BELLFIELD (GREATER MELBOURNE)", "bellfield-greater-melbourne.gpx"),
     ],
 )
-def test_route_filename(suburb, route_format, expected):
-    assert planner.route_filename(suburb, route_format) == expected
-
-
-def test_route_filename_refuses_an_unknown_format():
-    with pytest.raises(ValueError, match="kml"):
-        planner.route_filename("CARLTON", "kml")
+def test_route_filename(suburb, expected):
+    assert planner.route_filename(suburb) == expected
 
 
 def test_routes_are_written_under_data_by_default():
     # data/ is gitignored and never published: a route starts at home.
-    path = planner.default_route_path("CARLTON", "gpx")
+    path = planner.default_route_path("CARLTON")
 
     assert path == paths.DATA_DIR / "routes" / "carlton.gpx"
     assert path.is_relative_to(paths.DATA_DIR)
@@ -456,7 +431,7 @@ def test_plan_flags_distances_beyond_the_radius(
 
 
 def test_plan_writes_the_suburb_asked_for(monkeypatch, toy_world, tmp_path, capsys):
-    output = tmp_path / "elsewhere" / "far.json"
+    output = tmp_path / "elsewhere" / "far.gpx"
 
     status = run_plan(
         monkeypatch,
@@ -464,8 +439,6 @@ def test_plan_writes_the_suburb_asked_for(monkeypatch, toy_world, tmp_path, caps
         str(tmp_path),
         "--suburb",
         "far",
-        "--format",
-        "geojson",
         "--output",
         str(output),
         "--nearest",
@@ -476,8 +449,9 @@ def test_plan_writes_the_suburb_asked_for(monkeypatch, toy_world, tmp_path, caps
     assert status == 0
     assert "  2. " not in out
     assert f"Wrote Far and back (8.2 km) to {output}" in out
-    (feature,) = json.loads(output.read_text())["features"]
-    assert feature["properties"]["suburb"] == "FAR"
+    (track,) = gpxpy.parse(output.read_text()).tracks
+    assert track.name == "Far and back"
+    assert not (tmp_path / "routes").exists()
 
 
 @pytest.mark.parametrize(
@@ -512,8 +486,6 @@ def test_plan_defaults_are_the_planners():
     assert args.radius_km * 1000 == planner.DEFAULT_RADIUS_M
     assert args.depth_m == planner.ENTRY_DEPTH_M
     assert args.data_dir == paths.DATA_DIR
-    assert args.format == planner.ROUTE_FORMATS[0]
-    assert set(planner.WRITERS) == set(planner.ROUTE_FORMATS)
 
 
 def test_the_other_commands_do_not_load_the_planner():

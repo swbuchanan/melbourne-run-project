@@ -71,7 +71,7 @@ Settled; revisit only with the owner.
   A plan then takes about a minute and 3 GB of memory, most of it reading and pruning the cached graph.
   The cache is still one file keyed on the exact suburb list, now shared by the planner's 72 suburbs and the notebooks' 8, so alternating between them fetches again.
 - **New: `melbourne-run plan`.** It prints the five nearest unvisited suburbs with the distance there and out and back, and any other unvisited suburb each route goes inside on the way.
-  It writes the route to the nearest one, or to `--suburb`, as GPX (or `--format geojson`) to `data/routes/<suburb>.gpx`.
+  It writes the route to the nearest one, or to `--suburb`, as GPX to `data/routes/<suburb>.gpx`.
   The file holds the run out and back, starting at home, and stays in the gitignored `data/`; nothing the planner writes is tracked or published.
 - **First real plan**, with 24 of 446 suburbs visited: all 50 unvisited suburbs within 8 km can be reached.
   The nearest are East Melbourne (1.5 km there, 3.1 km out and back), Carlton (2.2, 4.4), Fitzroy (2.4, 4.8), North Melbourne (2.7, 5.3) and Collingwood (2.9, 5.7), all within the radius, so exact.

@@ -123,7 +123,7 @@ It then writes the route to the nearest one, there and back to home, to `data/ro
 A suburb counts as visited once any tracked run has gone inside it, wherever the run started, as in [How a suburb counts as run](#how-a-suburb-counts-as-run).
 
 - `--suburb NAME` writes the route to that suburb instead of the nearest.
-- `--format geojson` writes GeoJSON instead of GPX, and `--output PATH` writes it somewhere else.
+- `--output PATH` writes the GPX somewhere else.
 - `--nearest N` lists N suburbs instead of five.
 - `--radius-km` and `--depth-m` are described below.
 

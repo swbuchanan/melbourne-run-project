@@ -258,10 +258,8 @@ def plan(args) -> int:
 
     route = result.route(chosen)
     name = f"{publish.display_name(chosen.suburb)} and back"
-    output = args.output or planner.default_route_path(
-        chosen.suburb, args.format, args.data_dir
-    )
-    path = planner.WRITERS[args.format](route, output, name)
+    output = args.output or planner.default_route_path(chosen.suburb, args.data_dir)
+    path = planner.write_gpx(route, output, name)
     print(f"\nWrote {name} ({_km(route.out_and_back_m)}) to {path}")
     return 0
 
@@ -367,16 +365,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="how far inside a suburb's boundary a route goes (default: 50)",
     )
     plan_parser.add_argument(
-        "--format",
-        choices=("gpx", "geojson"),
-        default="gpx",
-        help="the route file's format (default: gpx)",
-    )
-    plan_parser.add_argument(
         "--output",
         metavar="PATH",
-        help="where to write the route, there and back to home "
-        "(default: DIR/routes/<suburb>.<format>)",
+        help="where to write the route as GPX, there and back to home "
+        "(default: DIR/routes/<suburb>.gpx)",
     )
     plan_parser.add_argument(
         "--data-dir",

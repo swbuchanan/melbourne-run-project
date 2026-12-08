@@ -54,7 +54,6 @@ two apart.
 
 from __future__ import annotations
 
-import json
 import math
 import re
 from dataclasses import dataclass
@@ -90,9 +89,8 @@ DEFAULT_RADIUS_M = 8_000.0
 
 #: Where ``melbourne-run plan`` writes routes, under the data directory.
 ROUTES_DIRNAME = "routes"
-ROUTE_FORMATS = ("gpx", "geojson")
 
-# GPX and GeoJSON coordinates are written to six decimal places, about 0.1 m.
+# GPX coordinates are written to six decimal places, about 0.1 m.
 _COORD_DECIMALS = 6
 
 
@@ -428,19 +426,15 @@ def suburbs_entered(routes: list[Route], suburbs: gpd.GeoDataFrame) -> list[list
     return [list(per_run.loc[run.id, "suburbs"]) for run in runs]
 
 
-def route_filename(suburb: str, route_format: str) -> str:
+def route_filename(suburb: str) -> str:
     """``east-melbourne.gpx`` for ``EAST MELBOURNE``."""
-    if route_format not in ROUTE_FORMATS:
-        raise ValueError(f"Unknown route format {route_format!r}")
     slug = re.sub(r"[^a-z0-9]+", "-", suburb.lower()).strip("-")
-    return f"{slug}.{route_format}"
+    return f"{slug}.gpx"
 
 
-def default_route_path(
-    suburb: str, route_format: str, data_dir: Path | str = paths.DATA_DIR
-) -> Path:
+def default_route_path(suburb: str, data_dir: Path | str = paths.DATA_DIR) -> Path:
     """Where ``melbourne-run plan`` writes a route by default: never published."""
-    return Path(data_dir) / ROUTES_DIRNAME / route_filename(suburb, route_format)
+    return Path(data_dir) / ROUTES_DIRNAME / route_filename(suburb)
 
 
 def _rounded(coords: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -460,28 +454,6 @@ def write_gpx(route: Route, path: Path | str, name: str) -> Path:
     track.segments.append(segment)
     gpx.tracks.append(track)
     return _write(path, gpx.to_xml())
-
-
-def write_geojson(route: Route, path: Path | str, name: str) -> Path:
-    """Write the out-and-back run as one GeoJSON LineString feature."""
-    feature = {
-        "type": "Feature",
-        "properties": {
-            "name": name,
-            "suburb": route.suburb,
-            "km_one_way": round(route.metres / 1000, 3),
-            "km_out_and_back": round(route.out_and_back_m / 1000, 3),
-        },
-        "geometry": {
-            "type": "LineString",
-            "coordinates": [[lon, lat] for lat, lon in _rounded(route.out_and_back)],
-        },
-    }
-    collection = {"type": "FeatureCollection", "features": [feature]}
-    return _write(path, json.dumps(collection) + "\n")
-
-
-WRITERS = {"gpx": write_gpx, "geojson": write_geojson}
 
 
 def _write(path: Path | str, text: str) -> Path:
