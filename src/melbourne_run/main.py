@@ -8,6 +8,9 @@ forgotten, and each step is skippable for the times you only want one.
 ``sync`` is the unattended half, for the scheduled workflow: it adds new
 Strava runs straight to the store, without ``gpx/``, and reports what it did
 so the workflow can decide whether anything needs committing or publishing.
+
+``plan`` looks ahead: it ranks the suburbs not yet run by how far they are
+from home along the streets, and writes the route to one of them for a watch.
 """
 
 import argparse
@@ -16,8 +19,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import boundaries, paths, publish, run_store
 from . import progress as progress_module
-from . import publish, run_store
 from .strava2gpx import Strava2GPXError, StravaAuthError
 
 SITE_COPY_SCRIPT = Path("scripts/update-melbourne-runs.sh")
@@ -173,6 +176,108 @@ def status(args) -> int:
     return 0
 
 
+def _km(metres: float) -> str:
+    return f"{metres / 1000:.1f} km"
+
+
+def plan(args) -> int:
+    """Rank the unvisited suburbs by street distance and write one route.
+
+    Writes only the route file, under ``data/`` unless ``--output`` says
+    otherwise; nothing it writes is tracked or published.
+    """
+    # Imported here so that the other commands do not load osmnx.
+    from . import planner
+
+    home = boundaries.HOME_LATLON
+    suburbs = progress_module.load_publish_suburbs()
+    current = progress_module.compute(suburbs=suburbs)
+    visited = planner.visited_suburbs(current)
+    radius_m = args.radius_km * 1000
+    # Checked before the graph, which takes a minute to load.
+    if args.suburb:
+        wanted = args.suburb.upper()
+        if wanted not in current.per_suburb.index:
+            raise SystemExit(
+                f"{args.suburb} is not one of the {current.suburbs_total} "
+                "Melbourne suburbs; no route written."
+            )
+        if wanted in visited:
+            raise SystemExit(f"{args.suburb} has already been run; no route written.")
+
+    _heading("Loading the street graph")
+    graph = planner.load_graph(radius_m, suburbs, data_dir=args.data_dir, home=home)
+    result = planner.plan(
+        graph, suburbs, visited, home=home, depth_m=args.depth_m, radius_m=radius_m
+    )
+
+    _heading("Unvisited suburbs nearest home by street")
+    print(
+        f"{len(visited)} of {current.suburbs_total} suburbs visited. The graph "
+        f"covers the {result.in_range} unvisited ones within "
+        f"{args.radius_km:g} km of home."
+    )
+    if not result.ranked:
+        print("No unvisited suburb can be reached; try a larger --radius-km.")
+        return 1
+
+    nearest = result.ranked[: args.nearest]
+    entered = planner.suburbs_entered([result.route(r) for r in nearest], suburbs)
+    width = max(len(publish.display_name(reach.suburb)) for reach in nearest)
+    for rank, (reach, on_route) in enumerate(zip(nearest, entered, strict=True), 1):
+        line = (
+            f"{rank:3}. {publish.display_name(reach.suburb):<{width}}"
+            f"  {_km(reach.metres):>7} there, {_km(reach.out_and_back_m):>7} "
+            "out and back"
+        )
+        if not result.proven(reach):
+            line += " *"
+        others = [s for s in on_route if s not in visited and s != reach.suburb]
+        if others:
+            line += "  also enters " + ", ".join(map(publish.display_name, others))
+        print(line)
+    print(
+        "Distances are along the streets, from the graph node nearest home to "
+        f"{args.depth_m:g} m inside each suburb."
+    )
+    if not all(result.proven(reach) for reach in nearest):
+        print(
+            f"* Beyond the graph's {args.radius_km:g} km: a shorter route may "
+            "leave it. Plan with a larger --radius-km to be sure."
+        )
+    if result.unreachable:
+        names = ", ".join(map(publish.display_name, result.unreachable))
+        print(f"No street goes {args.depth_m:g} m into: {names}.")
+
+    chosen = result.reach(args.suburb) if args.suburb else result.ranked[0]
+    if chosen is None:
+        raise SystemExit(
+            f"{args.suburb} cannot be reached within the {args.radius_km:g} km "
+            "graph; no route written."
+        )
+
+    route = result.route(chosen)
+    name = f"{publish.display_name(chosen.suburb)} and back"
+    output = args.output or planner.default_route_path(
+        chosen.suburb, args.format, args.data_dir
+    )
+    path = planner.WRITERS[args.format](route, output, name)
+    print(f"\nWrote {name} ({_km(route.out_and_back_m)}) to {path}")
+    return 0
+
+
+def _positive(cast):
+    """An argparse type: ``cast`` the text, and refuse zero or less."""
+
+    def parse(text: str):
+        value = cast(text)
+        if not value > 0:
+            raise argparse.ArgumentTypeError(f"must be more than 0, not {text}")
+        return value
+
+    return parse
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="melbourne-run", description=__doc__.splitlines()[0]
@@ -226,6 +331,62 @@ def build_parser() -> argparse.ArgumentParser:
         "status", help="print the current progress numbers and exit"
     )
     status_parser.set_defaults(func=status)
+
+    # Literal defaults here, so that building the parser does not import the
+    # planner and with it osmnx; test_main checks they match the planner's.
+    plan_parser = commands.add_parser(
+        "plan",
+        help="rank the unvisited suburbs by street distance from home and "
+        "write the out-and-back route to one of them",
+    )
+    plan_parser.add_argument(
+        "--nearest",
+        type=_positive(int),
+        default=5,
+        metavar="N",
+        help="how many of the nearest unvisited suburbs to list (default: 5)",
+    )
+    plan_parser.add_argument(
+        "--suburb",
+        metavar="NAME",
+        help="write the route to this suburb instead of the nearest one",
+    )
+    plan_parser.add_argument(
+        "--radius-km",
+        type=_positive(float),
+        default=8.0,
+        metavar="KM",
+        help="build the street graph over every suburb within this distance of "
+        "home; distances up to it are the shortest possible (default: 8)",
+    )
+    plan_parser.add_argument(
+        "--depth-m",
+        type=_positive(float),
+        default=50.0,
+        metavar="METRES",
+        help="how far inside a suburb's boundary a route goes (default: 50)",
+    )
+    plan_parser.add_argument(
+        "--format",
+        choices=("gpx", "geojson"),
+        default="gpx",
+        help="the route file's format (default: gpx)",
+    )
+    plan_parser.add_argument(
+        "--output",
+        metavar="PATH",
+        help="where to write the route, there and back to home "
+        "(default: DIR/routes/<suburb>.<format>)",
+    )
+    plan_parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=paths.DATA_DIR,
+        metavar="DIR",
+        help="where the street graph is cached and the route is written "
+        f"(default: {paths.DATA_DIR})",
+    )
+    plan_parser.set_defaults(func=plan)
 
     return parser
 
