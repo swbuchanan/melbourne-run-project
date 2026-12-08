@@ -11,7 +11,7 @@ I also intend to develop a framework to help me plan my routes in an optimal way
 # Current state
 
 - **Melbourne is defined** as the 446 Vicmap Admin localities (the gazetted suburb boundaries) whose centroid lies inside a metro bounding box, frozen as a tracked list; see [What counts as Melbourne](#what-counts-as-melbourne).
-- **A street graph for route planning** is built from the OpenStreetMap walk network alone, in `src/melbourne_run/street_graph.py`.
+- **A street graph for route planning** is built from OpenStreetMap alone, in `src/melbourne_run/street_graph.py`: the walk network, plus the shared paths and pedestrian plazas it leaves out; see [Finding OpenStreetMap corrections](#finding-openstreetmap-corrections).
 - **Possible OpenStreetMap corrections**: `melbourne-run osm-gaps` finds where the runs leave the street graph, checks each place against OpenStreetMap, and writes a local list and map to review; see [Finding OpenStreetMap corrections](#finding-openstreetmap-corrections).
 - **The progress tracker** counts runs, kilometres, and suburbs visited and remaining, and publishes a map and the numbers to the website (`progress.py`, `run_store.py`, `publish.py`, and the `melbourne-run` command); see [How a suburb counts as run](#how-a-suburb-counts-as-run).
   It also records which runs start from home, and counts the suburbs those runs reach alongside the totals; see [Runs from home](#runs-from-home).
@@ -226,7 +226,11 @@ The Strava API application's Authorization Callback Domain (at <https://www.stra
 
 # Finding OpenStreetMap corrections
 
-The street graph is OpenStreetMap's walk network as osmnx fetches it, with no local corrections.
+The street graph is OpenStreetMap's walk network as osmnx fetches it, with no local corrections, plus two kinds of way osmnx's walk filter drops that people do walk on:
+
+- every `highway=cycleway` whose tags do not keep walkers off it (`foot=no`, `foot=private`, `foot=use_sidepath` or `access=private`), which takes in Victoria's shared paths;
+- every pedestrian plaza (`highway=pedestrian` with `area=yes`), as the ring of its outline, which joins the streets and paths that meet its edge.
+
 Where it disagrees with the ground, the fix belongs in OpenStreetMap, and the runs show where to look.
 Like building the street graph, it needs the suburb boundaries: `data/suburbs.geojson`, or `data/VMADMIN.gdb` to build it from (see [What counts as Melbourne](#what-counts-as-melbourne)).
 From the repository root:
@@ -241,11 +245,11 @@ Each place is then checked against the ways mapped in OpenStreetMap there, and p
 
 - **No OSM way**: nothing walkable is mapped there (no `highway=*`, `leisure=track`, `man_made=pier` or platform way within 20 m of most of it).
   Either a path is missing from OSM, or the run crossed open ground such as a lawn or an oval.
-- **Excluded by tags**: a way is mapped there, but its tags keep it out of the walk network; the way and the tags are named.
-  Many of these are not OSM errors: osmnx's walk filter drops every `highway=cycleway`, including shared paths tagged `foot=designated`, and every area mapped with `area=yes`.
+- **Excluded by tags**: a way is mapped there, but its tags keep it out of the street graph; the way and the tags are named.
+  Some of these are not OSM errors: osmnx's walk filter drops every area mapped with `area=yes`, and the graph adds back only pedestrian plazas.
   Each one carries a hint saying which case it looks like.
 - **Disconnected**: a walkable way is mapped there, but it sits in a piece of the network that never joins the rest, so the graph drops it; the size of the piece and how close it comes to the rest are given.
-  A gap of a few metres usually means a missing junction, unless the piece is joined to an excluded way such as a shared path, which is named when it is.
+  A gap of a few metres usually means a missing junction, unless the piece is joined to an excluded way such as an `area=yes` footway, which is named when it is.
 - **Not in graph**: a walkable way is mapped there but the cached graph lacks it, usually because the graph was fetched before someone added it; rebuild the graph.
 
 Each place is also marked worth checking in OpenStreetMap or not.

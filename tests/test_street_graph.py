@@ -4,10 +4,13 @@ Nothing here reaches OpenStreetMap: the fetch is replaced by a function that
 fails the test if it is ever called.
 """
 
+import json
+
 import networkx as nx
 import osmnx as ox
 import pytest
 from builders import toy_suburbs
+from osmnx import _overpass
 
 from melbourne_run import street_graph
 
@@ -78,6 +81,7 @@ def test_prune_of_an_empty_graph():
 def cached_data_dir(graph, tmp_path):
     """A data dir whose cached graph was fetched for SOUTHBANK and MELBOURNE."""
     graph.graph["suburb_set"] = '["MELBOURNE", "SOUTHBANK"]'
+    graph.graph["way_filters"] = json.dumps(list(street_graph.WAY_FILTERS))
     ox.save_graphml(graph, tmp_path / street_graph.GRAPHML_FILENAME)
     return tmp_path
 
@@ -110,6 +114,61 @@ def test_build_graph_is_the_cached_fetch_pruned(cached_data_dir, no_network, cap
 
     assert set(result.nodes) == set(NODES)
     assert "Dropped 1 disconnected component(s)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "way_filters",
+    [None, [street_graph.OSMNX_WALK_FILTER]],
+    ids=["predates-filters", "other-filters"],
+)
+def test_a_graph_fetched_with_other_filters_is_refetched(
+    graph, tmp_path, monkeypatch, way_filters
+):
+    toy_suburbs().to_file(tmp_path / "suburbs.geojson", driver="GeoJSON")
+    graph.graph["suburb_set"] = '["MCKINNON"]'
+    if way_filters is not None:
+        graph.graph["way_filters"] = json.dumps(way_filters)
+    ox.save_graphml(graph, tmp_path / street_graph.GRAPHML_FILENAME)
+    fetched = []
+
+    def fetch(polygon):
+        fetched.append(polygon)
+        return graph.copy()
+
+    monkeypatch.setattr(street_graph, "_fetch_combined_graph", fetch)
+
+    street_graph.fetch_base_graph(["MCKINNON"], data_dir=tmp_path)
+    street_graph.fetch_base_graph(["MCKINNON"], data_dir=tmp_path)
+
+    assert len(fetched) == 1, "refetched once, then served from the new cache"
+    cached = ox.load_graphml(tmp_path / street_graph.GRAPHML_FILENAME)
+    assert street_graph._cached_way_filters(cached) == list(street_graph.WAY_FILTERS)
+
+
+# --- What is fetched -------------------------------------------------------
+
+
+def test_the_fetch_is_one_walking_graph_over_every_filter(monkeypatch):
+    calls = []
+
+    def graph_from_polygon(polygon, **kwargs):
+        calls.append((polygon, kwargs))
+        return nx.MultiDiGraph()
+
+    monkeypatch.setattr(ox, "graph_from_polygon", graph_from_polygon)
+
+    street_graph._fetch_combined_graph("the polygon")
+
+    ((polygon, kwargs),) = calls
+    assert polygon == "the polygon"
+    assert kwargs["custom_filter"] == list(street_graph.WAY_FILTERS)
+    # The walk network type keeps every edge two-way, oneway tags or not.
+    assert kwargs["network_type"] == "walk"
+    assert "walk" in ox.settings.bidirectional_network_types
+
+
+def test_the_first_filter_is_osmnx_walk_filter_verbatim():
+    assert street_graph.WAY_FILTERS[0] == _overpass._get_network_filter("walk")
 
 
 def test_union_of_unknown_suburbs_raises(tmp_path):

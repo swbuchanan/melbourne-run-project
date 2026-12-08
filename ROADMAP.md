@@ -12,7 +12,7 @@ Phases 0–4 below are the plan as written; the dated progress entries record wh
 - **Phase 1:** `boundaries.py` defines Melbourne as the Vicmap Admin `LOCALITY_POLYGON` localities whose centroid lies inside `MELBOURNE_BBOX`, cached as `data/suburbs.geojson`.
   The 446 it selects are frozen in `tracked_data/melbourne_localities.csv`, which is what the published total counts.
   Whether the box's edges cut off localities that belong has not been checked against the source data.
-- **Phase 2:** `street_graph.py` builds the walk graph from one combined-polygon OSM fetch and keeps the largest connected component; it has no local corrections.
+- **Phase 2:** `street_graph.py` builds the walking graph (osmnx's walk network, plus shared paths and pedestrian plazas) from one combined-polygon OSM fetch and keeps the largest connected component; it has no local corrections.
   `melbourne-run osm-gaps` (`map_matching.py`, `osm_gaps.py`) finds where the runs leave the graph, checks each place against OSM, and writes a local review list and map under `data/osm_gaps/`; corrections are submitted to OSM by hand.
   The graph cache is all-or-nothing on the exact suburb list, so growing from a few inner suburbs to the whole metro area means one large Overpass fetch, repeated whenever the list changes.
 - **Phase 3:** `progress.py` treats each run in the tracked store (`run_store.py`, `tracked_data/`) as a line, counts every suburb the line goes inside and credits each suburb with the length inside it, and `publish.py` writes the map and numbers the website shows.
@@ -43,8 +43,10 @@ Settled; revisit only with the owner.
 - The tracked polygons are simplified together, as a coverage (`shapely.coverage_simplify`), so neighbouring suburbs share their boundaries instead of overlapping along them.
 - A locality is in Melbourne when its centroid lies inside `MELBOURNE_BBOX`, not when it merely touches the box; the result is frozen as a tracked list.
 - The street graph comes from a single combined-polygon OSM fetch, not per-suburb fetches merged together.
-- The graph is regenerable and gitignored, and is OpenStreetMap's walk network plus pruning only: no local edits.
+- The graph is regenerable and gitignored, and is OpenStreetMap data plus pruning only: no local edits.
   Where OSM is wrong, the correction goes into OSM, submitted by hand; this project only ever reads from OSM.
+- The graph is osmnx's walk network plus shared cycle and walking paths, and pedestrian plazas (the owner's call, 2026-12-08: "Yes include cycle paths"): every `highway=cycleway` unless `foot=no`, `foot=private`, `foot=use_sidepath` or `access=private`, and every `highway=pedestrian` with `area=yes`, as the ring of its outline.
+  Everything else osmnx's walk filter excludes stays excluded.
 - Simple file formats (GeoJSON, GraphML, CSV, JSON), no database and no new frameworks; use the libraries already in `pyproject.toml`.
 - Melbourne runs are selected by location, not by date: most of `gpx/` is Canberra and travel runs.
 - Every run counts toward coverage, wherever it starts.
@@ -102,10 +104,24 @@ Settled; revisit only with the owner.
   The disconnected place is a footway piece whose only connections are such cycleways.
   So OpenStreetMap is largely right here: the real gap is osmnx's walk filter, which drops every `highway=cycleway`, including Victoria's shared paths, and every `area=yes` plaza.
   The 5 places marked worth checking are the 3 with no OSM way, the 1 cycleway with no `foot` tag and the private service road, all seen in one run each.
-- **Open decision, for the owner:** whether the graph should admit `highway=cycleway` unless `foot=no` (and walkable plazas) with a custom osmnx filter instead of `network_type="walk"`.
-  It would put the shared paths the runs actually use into the graph that Phase 4 plans on, so it changes routes; it is not done here.
+- **Decided by the owner on 2026-12-08: the graph admits shared paths and pedestrian plazas.** `street_graph.WAY_FILTERS` is osmnx's walk filter, read from osmnx, plus a shared-path filter (`highway=cycleway` unless `foot=no`, `foot=private`, `foot=use_sidepath` or `access=private`) and a plaza filter (`highway=pedestrian` with `area=yes`).
+  osmnx fetches all three over the one combined polygon and merges them into one graph; `network_type="walk"` is still passed, so every edge stays two-way.
+  The GraphML cache records the filters as well as the suburb list, and a graph fetched with other filters, or before they were recorded, is fetched again.
+  `osm_gaps` classifies with the same filters; an excluded way's reasons come from the filter meant for its kind of way, so a cycleway closed to walkers is excluded by `foot=no`, not by `highway=cycleway`.
+  A plaza is in the graph as its outline, so a run across the middle of a wide one could still be more than 30 m from every edge; such a place is left out of the report as on the network and counted in the summary.
+- **Rerun with the new graph, same 98 suburbs and runs:** 179,945 nodes and 550,534 edges fetched, against 175,431 and 526,802 before.
+  Of the 294.7 km checked, 1.2 km is off the network (55.3 km before), at 1 place instead of 68: 1 with no OSM way, 0 excluded by tags, 0 disconnected, 0 missing from the graph, and none across a plaza.
+  The 60 cycleway and 3 plaza places are gone, and so is the footway piece joined only through cycleways.
+  Of the 5 places marked worth checking before, the cycleway with no `foot` tag is now in the graph, and the run past the private service road now lies within 30 m of an admitted shared path.
+  The two shortest places with no OSM way (80 m and 50 m before) are still partly more than 30 m from every edge, but those parts are now shorter than the 50 m a stretch needs to be reported.
+  The longest one (1.2 km) is the one place left.
+  So the owner's list of OSM corrections to check by hand is still those three places with no OSM way and the private service road; only the cycleway with no `foot` tag has dropped off it.
+- **`melbourne-run plan` with the new graph, 8 km, still 24 of 446 suburbs visited:** 72 suburbs, 139,836 nodes and 424,832 edges (136,198 and 405,472 before); pruning drops 731 small components (2,540 nodes) instead of 1,221 (3,804 nodes).
+  All 50 unvisited suburbs within 8 km can still be reached.
+  The nearest are East Melbourne (1.5 km there, 3.1 km out and back), Carlton (2.1, 4.3), North Melbourne (2.3, 4.6), Fitzroy (2.4, 4.8) and Collingwood (2.8, 5.6).
+  North Melbourne moves up from fourth, 0.4 km nearer along the shared paths, and Carlton and Collingwood are each 0.1 km nearer.
 - **Known blind spots:** distance alone cannot find a missing way within 30 m of a mapped one (a footpath beside a road), or a missing junction between ways that pass close without meeting.
-  The caches are not refreshed on their own: delete `data/street_graph.graphml` and `cache/` to see OSM edits made since.
+  The caches are not refreshed on their own: delete `data/street_graph.graphml` and `cache/` to see OSM edits made since (a change to the graph's filters refetches by itself).
 - **Not done, next:** v2, routes planned to a target run length; v3, public transport to the far suburbs, a separate spike.
 - **State at this entry:** 36 Melbourne runs, 322.3 km, 24 of 446 suburbs; 32 runs from home, reaching 22 suburbs.
 
