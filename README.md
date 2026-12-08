@@ -6,7 +6,7 @@ I ended up moving out of Canberra before I could complete the project.
 Now the idea lives on in Melbourne, although the goal is slightly different, since I think Melbourne is too big to run every street.
 Instead, my first goal will be to run in every suburb at least once from my apartment in Southbank, and maybe eventually to run from Southbank to every suburb.
 I have about 3 years to complete this, starting from August 2026.
-I also intend to develop a framework to help me plan my routes in an optimal way that involves a minimum of retraced steps.
+I also intend to develop a framework to help me plan my routes.
 
 # Current state
 
