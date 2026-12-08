@@ -165,6 +165,24 @@ def test_routes_follow_the_shape_of_the_street():
     assert min(metric_point(p).distance(bend_point) for p in route.coords) < 1e-3
 
 
+def test_routes_keep_every_point_of_a_street_however_close():
+    # A street bending 2 m out and back within 60 m, as OpenStreetMap often
+    # draws a footpath. Coordinates in METRIC_CRS run to millions of metres,
+    # so a tolerance relative to them would merge points tens of metres apart.
+    wiggle = [(2002, 30), (2000, 60)]
+    curved = {(4, 5): [POINTS[4], *wiggle, POINTS[5]]}
+
+    result = plan_toy(toy_graph(curved))
+    route = result.route(result.reach("FAR"))
+
+    along = 2 * math.hypot(2, 30) + (700 - 60)
+    assert route.metres == pytest.approx(2000 + along + 1410, abs=TOLERANCE_M)
+    assert metric_km(route.coords) * 1000 == pytest.approx(route.metres, abs=0.01)
+    for point in wiggle:
+        target = metric_point(from_metres(point)[0])
+        assert min(metric_point(p).distance(target) for p in route.coords) < 1e-3
+
+
 def test_a_narrow_suburb_is_aimed_at_half_its_greatest_depth():
     narrow = plan_toy().reach("NARROW")
 

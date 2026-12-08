@@ -93,6 +93,9 @@ ROUTES_DIRNAME = "routes"
 # GPX coordinates are written to six decimal places, about 0.1 m.
 _COORD_DECIMALS = 6
 
+# Points of a route closer than this, in metres, are the same point.
+_SAME_POINT_M = 1e-3
+
 
 @dataclass(frozen=True)
 class Reach:
@@ -257,10 +260,14 @@ class _Streets:
         start = shapely.get_coordinates(self.lines[self.position[reach.edge]])[0]
         if pieces:
             start = shapely.get_coordinates(pieces[0])[0]
+        # Only a repeat of the last point, where one piece ends and the next
+        # begins, is dropped. The tolerance is absolute: coordinates in
+        # METRIC_CRS run to millions of metres, so a relative one would merge
+        # points tens of metres apart.
         xy = [tuple(start)]
         for piece in pieces:
             for point in shapely.get_coordinates(piece):
-                if not np.allclose(point, xy[-1]):
+                if not np.allclose(point, xy[-1], rtol=0, atol=_SAME_POINT_M):
                     xy.append(tuple(point))
         return Route(suburb=reach.suburb, metres=reach.metres, coords=_to_latlon(xy))
 
