@@ -1,7 +1,10 @@
 """Golden check: the tracked inputs give the published headline numbers.
 
 ``tracked_data/`` is in git, so this runs in CI without ``data/`` or ``gpx/``.
-If a run is added to the store, update the numbers here with it.
+The daily sync keeps adding runs to the store, so the headline numbers are
+pinned to the runs that started before :data:`GOLDEN_CUTOFF`, which no run
+starting after it can change. The privacy and store checks cover every stored
+run.
 """
 
 import json
@@ -16,13 +19,18 @@ from builders import (
     TRACKED_SUBURBS,
     haversine_m,
     home_leaks,
+    metric_km,
     metric_segments,
     route_lines,
     route_points,
+    utc,
 )
 
 from melbourne_run import boundaries, progress, publish, run_store
 
+# The numbers below are those of the runs that started before this instant:
+# the 30 runs from 24 July to 5 November 2026.
+GOLDEN_CUTOFF = utc(2026, 11, 6)
 RUNS = 30
 DISTANCE_KM = 273.6
 SUBURBS_VISITED = 22
@@ -35,13 +43,31 @@ SUBURBS_VISITED_FROM_HOME = 20
 
 
 @pytest.fixture(scope="module")
-def runs():
+def stored_runs():
+    """Every run in the store, as published."""
     return run_store.load(TRACKED_RUNS)
+
+
+@pytest.fixture(scope="module")
+def runs(stored_runs):
+    """The runs the golden numbers come from."""
+    return [run for run in stored_runs if run.start < GOLDEN_CUTOFF]
 
 
 @pytest.fixture(scope="module")
 def computed(runs):
     return progress.compute(runs, progress.load_publish_suburbs(TRACKED_SUBURBS))
+
+
+@pytest.fixture(scope="module")
+def published(stored_runs):
+    """The progress the tracker publishes now, from every stored run."""
+    return progress.compute(stored_runs, progress.load_publish_suburbs(TRACKED_SUBURBS))
+
+
+def test_golden_runs_are_the_oldest_in_the_store(stored_runs, runs):
+    assert len(runs) == RUNS
+    assert stored_runs[:RUNS] == runs
 
 
 def test_headline_numbers(computed):
@@ -107,52 +133,50 @@ def test_published_data_carries_the_same_numbers(computed):
     assert len(data["recent_runs"]) == publish.RECENT_RUNS
 
 
-def test_published_routes_stay_clear_of_home(runs, computed):
+def test_published_routes_stay_clear_of_home(stored_runs, published):
     route_map = publish.build_map(
-        computed, runs, progress.load_publish_suburbs(TRACKED_SUBURBS)
+        published, stored_runs, progress.load_publish_suburbs(TRACKED_SUBURBS)
     )
 
     home = boundaries.HOME_LATLON
     nearest = min(haversine_m(*home, lat, lon) for lat, lon in route_points(route_map))
     assert nearest >= publish.PRIVACY_RADIUS_METRES
     # Every tracked run reaches beyond the radius, so every one is still drawn.
-    assert len(route_lines(route_map)) == RUNS
+    assert len(route_lines(route_map)) == len(stored_runs)
     # Only the drawing is trimmed: the numbers still come from the full traces.
-    assert len(computed.per_run) == RUNS
-    assert round(computed.total_km, 1) == DISTANCE_KM
-    assert (computed.suburbs_visited, computed.suburbs_total) == (
-        SUBURBS_VISITED,
-        SUBURBS_TOTAL,
+    assert len(published.per_run) == len(stored_runs)
+    assert published.total_km == pytest.approx(
+        sum(metric_km(run.coords) for run in stored_runs), rel=1e-9
     )
 
 
-def test_published_artefacts_never_give_away_home(runs, computed, tmp_path):
+def test_published_artefacts_never_give_away_home(stored_runs, published, tmp_path):
     route_map = publish.build_map(
-        computed, runs, progress.load_publish_suburbs(TRACKED_SUBURBS)
+        published, stored_runs, progress.load_publish_suburbs(TRACKED_SUBURBS)
     )
     map_path = tmp_path / publish.MAP_FILENAME
     route_map.save(str(map_path))
     publish._finalise_html(map_path)
-    data = json.dumps(publish.build_data(computed))
+    data = json.dumps(publish.build_data(published))
 
     home = boundaries.HOME_LATLON
     assert home_leaks(map_path.read_text(), home) == []
     assert home_leaks(data, home) == []
 
 
-def test_store_round_trips_byte_for_byte(runs, tmp_path):
+def test_store_round_trips_byte_for_byte(stored_runs, tmp_path):
     # This is why `melbourne-run update --no-fetch` leaves `git status` clean.
-    copy = run_store.save(runs, tmp_path / "melbourne_runs.json")
+    copy = run_store.save(stored_runs, tmp_path / "melbourne_runs.json")
 
     assert copy.read_bytes() == TRACKED_RUNS.read_bytes()
 
 
-def test_store_entries_are_well_formed(runs):
-    ids = [run.id for run in runs]
+def test_store_entries_are_well_formed(stored_runs):
+    ids = [run.id for run in stored_runs]
 
     assert len(set(ids)) == len(ids)
     assert ids == sorted(ids), "ids sort like their start times"
-    for run in runs:
+    for run in stored_runs:
         assert run.id == run_store.run_id_for(run.start)
         assert run.start.tzinfo is not None
         assert run.source in {"gpx", "strava"}

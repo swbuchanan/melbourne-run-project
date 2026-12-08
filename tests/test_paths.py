@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from melbourne_run import paths
+from melbourne_run import paths, progress
 
 # Cold imports of the geo stack are slow on a fresh CI runner.
 TIMEOUT_SECONDS = 300
@@ -52,10 +52,10 @@ def test_status_from_outside_the_repo(outside_env, tmp_path):
     result = _run([str(script), "status"], outside_env, tmp_path)
 
     assert result.returncode == 0, result.stderr
-    # The figures for the run store as tracked in tracked_data/.
-    assert "Runs:      30 " in result.stdout, result.stdout
-    assert "Distance:  273.6 km" in result.stdout, result.stdout
-    assert "Suburbs:   22 of 446 " in result.stdout, result.stdout
+    # The figures for the run store as tracked in tracked_data/, which the
+    # daily sync keeps adding to; test_tracked_data pins the numbers.
+    assert result.stdout == progress.compute().summary() + "\n"
+    assert "Suburbs:   " in result.stdout, result.stdout
     assert list(tmp_path.iterdir()) == []
 
 

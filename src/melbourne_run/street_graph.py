@@ -344,6 +344,11 @@ def apply_overrides(
     return graph
 
 
+# How many dropped components build_graph lists, largest first. A metro-sized
+# graph drops over a thousand, almost all a few nodes each.
+REPORTED_COMPONENTS = 10
+
+
 def _summarize_component(graph: nx.MultiDiGraph, component: set) -> dict:
     lats = [graph.nodes[n]["y"] for n in component]
     lons = [graph.nodes[n]["x"] for n in component]
@@ -390,12 +395,14 @@ def _report_dropped_components(dropped: list[dict]) -> None:
         "kept only the largest for route planning. Inspect these and add "
         "graph_overrides.csv rows for genuine gaps:"
     )
-    for i, d in enumerate(dropped):
+    for i, d in enumerate(dropped[:REPORTED_COMPONENTS]):
         print(
             f"  component {i}: {d['node_count']:,} node(s), centroid "
             f"({d['centroid_lat']:.5f}, {d['centroid_lon']:.5f}), sample node "
             f"{d['sample_node']} at ({d['sample_lat']:.5f}, {d['sample_lon']:.5f})"
         )
+    if len(dropped) > REPORTED_COMPONENTS:
+        print(f"  ...and {len(dropped) - REPORTED_COMPONENTS:,} smaller one(s).")
 
 
 def build_graph(

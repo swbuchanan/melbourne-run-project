@@ -6,9 +6,9 @@
 This roadmap turns that goal into four phases built in dependency order: (1) define Melbourne's geography, (2) build an editable graph-based map, (3) a progress tracker, (4) pathfinding.
 Phases 0–4 below are the plan as written; the dated progress entries record what was built and where it departed from the plan.
 
-## Status (2026-12-02)
+## Status (2026-12-08)
 
-- **Phases 0–3 are done; Phase 4 has not started.**
+- **Phases 0–3 are done; Phase 4 v1 is done.**
 - **Phase 1:** `boundaries.py` defines Melbourne as the Vicmap Admin `LOCALITY_POLYGON` localities whose centroid lies inside `MELBOURNE_BBOX`, cached as `data/suburbs.geojson`.
   The 446 it selects are frozen in `tracked_data/melbourne_localities.csv`, which is what the published total counts.
   Whether the box's edges cut off localities that belong has not been checked against the source data.
@@ -20,9 +20,11 @@ Phases 0–4 below are the plan as written; the dated progress entries record wh
   `uv run melbourne-run update` and `status` drive it (`main.py`); `python -m melbourne_run.progress` also writes `data/progress.csv`.
   The published map draws each route without the parts within 500 m of `boundaries.HOME_LATLON` (`publish.trim_around`); the stored runs and every number use the full traces.
   It has no home marker and opens fitted to the drawn routes, so no published file contains the home coordinates.
-- **Phase 4:** no `planner.py`.
-  The home start point exists as `boundaries.HOME_LATLON`.
-  `notebooks/explore_map_matching.ipynb` snaps a run's GPS points onto the graph and reports gaps as candidate override rows; it is the piece to promote into `src/` for edge coverage ("minimise retraced steps").
+- **Phase 4:** v1 is built.
+  `planner.py` ranks the unvisited suburbs within a radius of `boundaries.HOME_LATLON` (8 km by default) by street distance, routing into each to 50 m inside it, and `melbourne-run plan` prints the ranking and writes one route, out and back, to `data/routes/`.
+  Its graph is `street_graph.build_graph` over every suburb within the radius, so it shares the one graph cache with the notebooks' 8-suburb list.
+  v2 (routes of a target length) and v3 (public transport to far suburbs) are not started.
+  Minimising retraced steps was dropped by the owner on 2026-12-08.
 - **Supporting pipeline:** `all_activity_getter.py` downloads runs into `gpx/` using `strava2gpx.py`, a modified copy of jime567/strava2gpx kept in the package with its MIT licence in `LICENSE.strava2gpx`.
   `strava_sync.py` appends new Strava runs to the store without `gpx/`; `melbourne-run sync` runs it for the daily workflow `.github/workflows/update-runs.yml`, which commits the store and pushes the regenerated tracker to the `published` branch for the website to pull.
 - **Engineering:** `tests/` runs offline, without `data/`, `gpx/` or `.env`.
@@ -49,6 +51,38 @@ Settled; revisit only with the owner.
   Nothing else published is placed by home either: no marker, and the map's view comes from the drawn routes.
 - New modules that touch `data/` take a `data_dir` parameter defaulting to `paths.DATA_DIR`.
 - Notebooks are thin drivers; logic moves into `src/melbourne_run/` once validated.
+
+## Progress (2026-12-08)
+
+- **Phase 4 v1 done: `src/melbourne_run/planner.py`.** `plan()` ranks the unvisited suburbs by street distance from home, and `Plan.route()` gives the shortest route into each; the run it suggests is out and back.
+  It runs one Dijkstra (`networkx.dijkstra_predecessor_and_distance`) from the graph node nearest `boundaries.HOME_LATLON`, with every edge weighted by its length in EPSG:7855, as the tracker measures runs.
+- **Reaching a suburb.** The tracker's rule, any positive length inside the tracked polygon, is met by a route that only just crosses the line, but GPS can record such a run as never crossing it.
+  So a route reaches a suburb at its first point 50 m inside the tracked polygon (`planner.ENTRY_DEPTH_M`): the last 50 m of such a route are all inside, so the tracker counts it with that much to spare.
+  The margin is the planner's only; the tracker's rule is unchanged.
+  The point is searched for along every edge, so a route can end part-way along a street, and a street that crosses a suburb without an intersection inside still reaches it.
+  A suburb too narrow to be 50 m deep is aimed at half the radius of the largest circle it holds.
+  The tests count each planned route with `progress.compute` itself.
+- **Graph extent.** `planner.load_graph` passes `street_graph.build_graph` every suburb whose tracked polygon comes within 8 km of home (`planner.DEFAULT_RADIUS_M`, or `--radius-km`), so the graph is still one combined-polygon fetch.
+  The list depends only on home and the radius, never on progress, so the cache stays valid as runs are added.
+  No route whose length, plus the start's distance from home, is within the radius can leave it, and neither can any shorter route, so those distances are the true shortest; longer ones are marked as possibly beaten by streets outside the graph.
+  Only suburbs within the radius are ranked: a street poking into a suburb further out is not enough to plan it by.
+- **Cost of the 8 km graph, measured:** 72 suburbs; the Overpass fetch took about 5 minutes, after one refusal with 502 "at capacity", and gave 136,198 nodes and 405,472 edges, cached as a 166 MB GraphML file.
+  Pruning drops 1,221 small components (3,804 nodes).
+  A plan then takes about a minute and 3 GB of memory, most of it reading and pruning the cached graph.
+  The cache is still one file keyed on the exact suburb list, now shared by the planner's 72 suburbs and the notebooks' 8, so alternating between them fetches again.
+- **New: `melbourne-run plan`.** It prints the five nearest unvisited suburbs with the distance there and out and back, and any other unvisited suburb each route goes inside on the way.
+  It writes the route to the nearest one, or to `--suburb`, as GPX to `data/routes/<suburb>.gpx`.
+  The file holds the run out and back, starting at home, and stays in the gitignored `data/`; nothing the planner writes is tracked or published.
+- **First real plan**, with 24 of 446 suburbs visited: all 50 unvisited suburbs within 8 km can be reached.
+  The nearest are East Melbourne (1.5 km there, 3.1 km out and back), Carlton (2.2, 4.4), Fitzroy (2.4, 4.8), North Melbourne (2.7, 5.3) and Collingwood (2.9, 5.7), all within the radius, so exact.
+  Counted by `progress.compute`, each of the ten nearest routes enters its suburb; plotted over the street graph, they follow the streets from Southbank across the river into each suburb.
+- `build_graph`'s report of dropped components now lists the ten largest and counts the rest; it printed all 1,221.
+- **Dropped by the owner on 2026-12-08: minimising retraced steps** ("forget about the keeping retraced steps to a minimum"), so Phase 4 no longer plans edge coverage.
+- **CI had gone red on master.** The daily sync added six runs to the store, and its pushes, made with the workflow's `GITHUB_TOKEN`, do not start CI, so the golden tests that still expected 30 runs failed only on the next pull request.
+  `tests/test_tracked_data.py` now pins its headline numbers to the runs that started before 2026-11-06, which no run starting after that date can change; the privacy and store checks cover every stored run.
+  `test_paths` compares the status printed from outside the repository with the in-process summary instead of fixed figures.
+- **Not done, next:** v2, routes planned to a target run length; v3, public transport to the far suburbs, a separate spike.
+- **State at this entry:** 36 Melbourne runs, 322.3 km, 24 of 446 suburbs; 32 runs from home, reaching 22 suburbs.
 
 ## Progress (2026-12-02)
 
@@ -163,14 +197,15 @@ The plan as first written:
 
 **"Hit" definition (v1):** any single trackpoint inside a suburb polygon counts as hit. Keep the threshold as a parameter (e.g. `min_points`) rather than hardcoded, so it can be tightened later if corner-clipping produces false positives.
 
-## Phase 4 — Pathfinding (not started)
+## Phase 4 — Pathfinding (v1 done)
 
 **Deliverable:** `src/melbourne_run/planner.py` using `networkx.shortest_path` / `astar_path` on the Phase 2 graph.
 - Store the Southbank home location as a named constant, not inlined (done: `boundaries.HOME_LATLON`).
-- v1: shortest path from home to the nearest unhit suburb.
+- v1: shortest path from home to the nearest unhit suburb (done 2026-12-08; see that progress entry).
 - v2: distance-constrained variants (target a desired run length) — networkx has no native support, so implement as nearest-neighbor waypoint insertion or A* penalizing deviation from target km.
 - v3 (public transport for far suburbs): needs GTFS/PTV API data not currently in the project — flag as a separate future spike, not blocking Phases 1–4.
-- "Minimize retraced steps": deferred until Phase 3 is solid, since it needs a `run_edges.csv` (edge-coverage counts) built the same way as the suburb-intersection logic, applied to graph edges instead of polygons.
+- "Minimize retraced steps": dropped by the owner on 2026-12-08 ("forget about the keeping retraced steps to a minimum").
+  As first written, it was deferred until Phase 3 was solid, since it needed a `run_edges.csv` (edge-coverage counts) built the same way as the suburb-intersection logic, applied to graph edges instead of polygons.
 
 ## Verification
 
