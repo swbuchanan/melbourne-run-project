@@ -14,7 +14,7 @@ Phases 0–4 below are the plan as written; the dated progress entries record wh
   Whether the box's edges cut off localities that belong has not been checked against the source data.
 - **Phase 2:** `street_graph.py` builds the walking graph (osmnx's walk network, plus shared paths and pedestrian plazas) from one combined-polygon OSM fetch and keeps the largest connected component; it has no local corrections.
   `melbourne-run osm-gaps` (`map_matching.py`, `osm_gaps.py`) finds where the runs leave the graph, checks each place against OSM, and writes a local review list and map under `data/osm_gaps/`; corrections are submitted to OSM by hand.
-  The graph cache is all-or-nothing on the exact suburb list, so growing from a few inner suburbs to the whole metro area means one large Overpass fetch, repeated whenever the list changes.
+  The graph cache is all-or-nothing on the exact suburb list and way filters, so growing from a few inner suburbs to the whole metro area means one large Overpass fetch, repeated whenever the list changes.
 - **Phase 3:** `progress.py` treats each run in the tracked store (`run_store.py`, `tracked_data/`) as a line, counts every suburb the line goes inside and credits each suburb with the length inside it, and `publish.py` writes the map and numbers the website shows.
   Every run counts, wherever it starts; `progress.py` also flags the runs that start within `boundaries.HOME_RADIUS_M` (1 km) of home and counts the suburbs they reach alongside.
   `uv run melbourne-run update` and `status` drive it (`main.py`); `python -m melbourne_run.progress` also writes `data/progress.csv`.
