@@ -14,6 +14,7 @@ from pathlib import Path
 
 import folium
 import geopandas as gpd
+import networkx as nx
 from shapely.geometry import LineString, Polygon, box
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -130,6 +131,27 @@ def metre_boxes(**corners: tuple[float, float, float, float]) -> gpd.GeoDataFram
     return gpd.GeoDataFrame(
         {"LOCALITY_NAME": list(corners)}, geometry=polygons, crs="EPSG:4326"
     )
+
+
+def metre_graph(
+    nodes: dict[int, tuple[float, float]], ways: dict[int, list[int]]
+) -> nx.MultiDiGraph:
+    """A walk graph shaped like osmnx's, laid out in metres from the origin.
+
+    ``nodes`` maps a node id to (east, north) metres; each of ``ways`` is an
+    OSM way id and the nodes it runs through, added in both directions with
+    that id as the edges' ``osmid``, as osmnx does for a two-way street.
+    """
+    graph = nx.MultiDiGraph(crs="epsg:4326")
+    ids = list(nodes)
+    for node, (lat, lon) in zip(ids, from_metres(*nodes.values()), strict=True):
+        graph.add_node(node, y=lat, x=lon, street_count=2)
+    for way_id, way_nodes in ways.items():
+        for u, v in pairwise(way_nodes):
+            length = math.dist(nodes[u], nodes[v])
+            graph.add_edge(u, v, osmid=way_id, length=length, highway="footway")
+            graph.add_edge(v, u, osmid=way_id, length=length, highway="footway")
+    return graph
 
 
 def elements_of(route_map: folium.Map, kind: type) -> list:

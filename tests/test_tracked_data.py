@@ -156,7 +156,7 @@ def test_published_artefacts_never_give_away_home(stored_runs, published, tmp_pa
     )
     map_path = tmp_path / publish.MAP_FILENAME
     route_map.save(str(map_path))
-    publish._finalise_html(map_path)
+    publish.finalise_html(map_path)
     data = json.dumps(publish.build_data(published))
 
     home = boundaries.HOME_LATLON

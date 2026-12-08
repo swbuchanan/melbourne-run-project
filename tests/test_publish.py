@@ -387,7 +387,7 @@ def test_finalise_html(tmp_path):
         "</body>\n<script>\nmap();\n</script>\n</html>"
     )
 
-    publish._finalise_html(path)
+    publish.finalise_html(path)
     html = path.read_text()
 
     assert html.startswith('<!DOCTYPE html>\n<html lang="en">')
@@ -403,7 +403,7 @@ def test_finalise_html_keeps_an_existing_title(tmp_path):
         "<html>\n<head><title>Mine</title></head>\n<body>\n</body>\n</html>"
     )
 
-    publish._finalise_html(path)
+    publish.finalise_html(path)
 
     assert "<title>Mine</title>" in path.read_text()
     assert publish.PAGE_TITLE not in path.read_text()
@@ -413,7 +413,7 @@ def test_build_map_renders_offline(computed, tmp_path):
     route_map = publish.build_map(computed, RUNS, toy_suburbs())
     path = tmp_path / "map.html"
     route_map.save(str(path))
-    publish._finalise_html(path)
+    publish.finalise_html(path)
     html = path.read_text()
 
     assert "Mckinnon" not in html and "McKinnon" in html
