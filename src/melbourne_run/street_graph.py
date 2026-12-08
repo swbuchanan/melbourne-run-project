@@ -1,12 +1,14 @@
 """Route-planning street graph for the suburbs explored so far.
 
-The graph is OpenStreetMap's walk network and nothing else (see ROADMAP.md
-Phase 2): pulled via osmnx as a single combined fetch over the union of the
-requested suburbs' boundary polygons, cached to ``data/street_graph.graphml``
-(gitignored, cheap to rebuild), then pruned to its largest connected
-component. Caching is all-or-nothing on the exact suburb list: fetching a
-different list re-fetches the whole combined area, since a per-suburb fetch
-is what caused disconnected duplicate nodes at suburb seams.
+The graph is OpenStreetMap's walk network, plus the shared paths and
+pedestrian plazas osmnx's walk filter leaves out, and nothing else (see
+ROADMAP.md Phase 2): pulled via osmnx as a single combined fetch over the
+union of the requested suburbs' boundary polygons, cached to
+``data/street_graph.graphml`` (gitignored, cheap to rebuild), then pruned to
+its largest connected component. Caching is all-or-nothing on the exact
+suburb list and filters: fetching a different list re-fetches the whole
+combined area, since a per-suburb fetch is what caused disconnected
+duplicate nodes at suburb seams.
 
 There are no local corrections. Where the real world and OSM disagree, the
 fix belongs in OpenStreetMap itself; ``melbourne-run osm-gaps``
@@ -24,6 +26,7 @@ from pathlib import Path
 import geopandas as gpd
 import networkx as nx
 import osmnx as ox
+from osmnx import _overpass
 
 from . import boundaries, paths
 
@@ -31,11 +34,42 @@ from . import boundaries, paths
 # directory is, instead of landing in a new cache/ next to each caller.
 ox.settings.cache_folder = paths.OSMNX_CACHE_DIR
 
-# osmnx's "walk" network already excludes motorways/trunk roads and keeps
-# everything a pedestrian can legally use - residential and tertiary streets,
+# osmnx's "walk" network excludes motorways/trunk roads and keeps everything
+# else a pedestrian can legally use - residential and tertiary streets,
 # footways, paths, steps, living streets, service lanes, etc. That matches
-# "run every street," so no extra highway-type filtering is applied on top.
+# "run every street". The network type also makes osmnx add every edge in
+# both directions, oneway tags or not, so it is kept alongside the filters.
 NETWORK_TYPE = "walk"
+
+# The graph's ways are what any one of these Overpass way filters selects,
+# fetched over the same polygon and merged into one graph.
+#
+# The first is osmnx's own walk filter, read from osmnx so that it never
+# drifts from it. It drops two kinds of way people do walk on, which the
+# other two add back (the owner's call, 2026-12-08; see ROADMAP.md):
+#
+# * every highway=cycleway, including Victoria's shared paths, most of which
+#   OSM already tags foot=designated or foot=yes. A cycleway is admitted
+#   unless its tags keep walkers off it;
+# * every way mapped with area=yes, including pedestrian plazas. A
+#   highway=pedestrian area is admitted, as the ring of its outline, which
+#   joins the streets and paths that meet the plaza's edge.
+#
+# Every other way the walk filter excludes stays excluded, area=yes footways
+# and service areas included.
+OSMNX_WALK_FILTER = _overpass._get_network_filter(NETWORK_TYPE)
+# foot=* values that keep walkers off a way: use_sidepath means walkers must
+# take a separate path beside it.
+FOOT_PROHIBITED = "^(no|private|use_sidepath)$"
+SHARED_PATH_FILTER = (
+    '["highway"~"^cycleway$"]["area"!~"yes"]["access"!~"private"]'
+    f'["foot"!~"{FOOT_PROHIBITED}"]'
+)
+PLAZA_FILTER = (
+    '["highway"~"^pedestrian$"]["area"~"^yes$"]["access"!~"private"]'
+    f'["foot"!~"{FOOT_PROHIBITED}"]'
+)
+WAY_FILTERS = (OSMNX_WALK_FILTER, SHARED_PATH_FILTER, PLAZA_FILTER)
 
 # Metres to buffer the unioned suburb polygon by before fetching. Unioning
 # suburb polygons removes the internal seams that used to fragment the graph
@@ -194,6 +228,7 @@ def _fetch_combined_graph(polygon) -> nx.MultiDiGraph:
     return ox.graph_from_polygon(
         polygon,
         network_type=NETWORK_TYPE,
+        custom_filter=list(WAY_FILTERS),
         simplify=True,
         retain_all=True,
         truncate_by_edge=True,
@@ -205,18 +240,24 @@ def _cached_suburb_set(graph: nx.MultiDiGraph) -> list[str]:
     return sorted(json.loads(raw)) if raw else []
 
 
+def _cached_way_filters(graph: nx.MultiDiGraph) -> list[str]:
+    """The filters ``graph`` was fetched with; none for a graph that predates them."""
+    raw = graph.graph.get("way_filters")
+    return json.loads(raw) if raw else []
+
+
 def fetch_base_graph(
     suburbs: list[str],
     data_dir: Path | str = paths.DATA_DIR,
 ) -> nx.MultiDiGraph:
-    """Return the walk network covering ``suburbs`` as a single combined fetch.
+    """Return the walking graph covering ``suburbs`` as a single combined fetch.
 
     All of ``suburbs`` are unioned into one boundary polygon and fetched from
     OpenStreetMap in one call, so streets crossing a suburb line share a
     single node instead of fragmenting into disconnected duplicates. Caching
-    is all-or-nothing on the exact suburb list: an unchanged list returns the
-    cached graph at ``data_dir/street_graph.graphml``, any change re-fetches
-    the whole combined area.
+    is all-or-nothing on the exact suburb list and :data:`WAY_FILTERS`: when
+    both are unchanged the cached graph at ``data_dir/street_graph.graphml``
+    is returned, any change re-fetches the whole combined area.
     """
     data_dir = Path(data_dir)
     graphml_path = data_dir / GRAPHML_FILENAME
@@ -224,13 +265,16 @@ def fetch_base_graph(
 
     if graphml_path.exists():
         cached = ox.load_graphml(graphml_path)
-        if _cached_suburb_set(cached) == requested:
+        if _cached_suburb_set(cached) == requested and _cached_way_filters(
+            cached
+        ) == list(WAY_FILTERS):
             return cached
 
     polygon = fetch_polygon(requested, data_dir=data_dir)
-    print(f"Fetching combined walk network for {len(requested)} suburb(s) from OSM...")
+    print(f"Fetching combined walking graph for {len(requested)} suburb(s) from OSM...")
     graph = _fetch_combined_graph(polygon)
     graph.graph["suburb_set"] = json.dumps(requested)
+    graph.graph["way_filters"] = json.dumps(list(WAY_FILTERS))
     graph.graph["crs"] = "epsg:4326"
     print(
         f"Fetched {graph.number_of_nodes():,} nodes, {graph.number_of_edges():,} edges."
@@ -306,7 +350,7 @@ def build_graph(
     suburbs: list[str],
     data_dir: Path | str = paths.DATA_DIR,
 ) -> nx.MultiDiGraph:
-    """The OSM walk network for ``suburbs`` - the graph Phase 4 routes on.
+    """The walking graph for ``suburbs`` - the graph Phase 4 routes on.
 
     Only the largest connected component is returned; smaller ones are
     dropped (and reported) since they can't be routed to/from anyway.

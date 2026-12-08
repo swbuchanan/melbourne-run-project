@@ -7,7 +7,7 @@ The area is a 1000 m by 600 m ring of streets. Inside it, each run follows
 a different kind of gap:
 
 * y = 150, x 100-450: nothing mapped (two runs);
-* y = 150, x 600-950: a cycleway with foot=designated, excluded by tags;
+* y = 150, x 600-950: a footway mapped with area=yes, excluded by tags;
 * y = 450, x 600-900: a footway OSM has but the graph lacks;
 * y = 450, x 200-450: a footway the graph has, but cut off from the ring.
 """
@@ -59,11 +59,11 @@ OSM_WAYS = {
     103: ({"highway": "residential"}, [(1000, 600), (0, 600)]),
     201: ({"highway": "footway"}, [(200, 450), (450, 450)]),
     301: (
-        {"highway": "cycleway", "foot": "designated", "bicycle": "designated"},
+        {"highway": "footway", "area": "yes", "surface": "paving_stones"},
         [(600, 150), (950, 150)],
     ),
     401: ({"highway": "footway", "surface": "gravel"}, [(600, 450), (900, 450)]),
-    # A freeway beside the cycleway, 15 m away: near the run, but never nearest.
+    # A freeway beside the footway, 15 m away: near the run, but never nearest.
     501: ({"highway": "motorway"}, [(600, 165), (950, 165)]),
 }
 
@@ -87,7 +87,11 @@ def osm_features(ways=OSM_WAYS) -> gpd.GeoDataFrame:
     rows = [
         {"element": "way", "id": way_id, **tags} for way_id, (tags, _) in ways.items()
     ]
-    geometries = [latlon_line(xy) for _, xy in ways.values()]
+    # A closed way is an area, which osmnx returns as a polygon.
+    geometries = [
+        Polygon(latlon_line(xy).coords) if xy[0] == xy[-1] else latlon_line(xy)
+        for _, xy in ways.values()
+    ]
     rows.append({"element": "node", "id": 9, "highway": "crossing"})
     geometries.append(latlon_line([(500, 0), (500, 0)]).centroid)
     frame = pd.DataFrame(rows).set_index(["element", "id"])
@@ -139,14 +143,16 @@ def by_class(report) -> dict[GapClass, osm_gaps.Candidate]:
     return found
 
 
-# --- The walk filter ---------------------------------------------------------
+# --- The way filters ---------------------------------------------------------
 
 
-def test_osmnx_walk_filter_parses():
-    clauses = osm_gaps.walk_filter()
+def test_the_graphs_way_filters_parse():
+    filters = osm_gaps.way_filters()
 
-    assert clauses[0] == FilterClause("highway")
-    assert FilterClause("foot", "!~", "no") in clauses
+    assert len(filters) == len(street_graph.WAY_FILTERS)
+    # The first is osmnx's own walk filter.
+    assert filters[0].clauses[0] == FilterClause("highway")
+    assert FilterClause("foot", "!~", "no") in filters[0].clauses
 
 
 def test_a_filter_osmnx_would_not_write_is_refused():
@@ -165,6 +171,8 @@ def test_a_filter_osmnx_would_not_write_is_refused():
         (FilterClause("highway", "!~", "motor"), {"highway": "motorway_link"}, False),
         (FilterClause("surface", "~", "grav"), {"surface": "gravel"}, True),
         (FilterClause("surface", "~", "grav"), {}, False),
+        (FilterClause("highway", "~", "^cycleway$"), {"highway": "cycleway"}, True),
+        (FilterClause("highway", "~", "^cycleway$"), {"highway": "x-cycleway"}, False),
     ],
 )
 def test_filter_clause(clause, tags, admitted):
@@ -176,34 +184,62 @@ def test_filter_clause(clause, tags, admitted):
     [
         ({"highway": "footway"}, []),
         ({"highway": "residential", "foot": "yes"}, []),
-        ({"highway": "cycleway", "foot": "designated"}, ["highway=cycleway"]),
+        # Shared paths are in unless their tags keep walkers off them.
+        ({"highway": "cycleway", "foot": "designated"}, []),
+        ({"highway": "cycleway", "foot": "yes"}, []),
+        ({"highway": "cycleway"}, []),
+        ({"highway": "cycleway", "foot": "no"}, ["foot=no"]),
+        ({"highway": "cycleway", "foot": "use_sidepath"}, ["foot=use_sidepath"]),
+        ({"highway": "cycleway", "foot": "private"}, ["foot=private"]),
+        (
+            {"highway": "cycleway", "foot": "designated", "access": "private"},
+            ["access=private"],
+        ),
+        ({"highway": "cycleway", "area": "yes"}, ["area=yes"]),
+        # So are pedestrian plazas, and no other area.
+        ({"highway": "pedestrian", "area": "yes"}, []),
+        ({"highway": "pedestrian", "area": "yes", "foot": "yes"}, []),
+        ({"highway": "pedestrian", "area": "yes", "foot": "no"}, ["foot=no"]),
+        (
+            {"highway": "pedestrian", "area": "yes", "access": "private"},
+            ["access=private"],
+        ),
+        ({"highway": "footway", "area": "yes"}, ["area=yes"]),
+        ({"highway": "service", "area": "yes"}, ["area=yes"]),
+        # Everything else osmnx's walk filter excludes stays excluded.
+        ({"highway": "motorway"}, ["highway=motorway"]),
         ({"highway": "footway", "access": "private"}, ["access=private"]),
         ({"highway": "footway", "foot": "no"}, ["foot=no"]),
-        ({"highway": "pedestrian", "area": "yes"}, ["area=yes"]),
         ({"highway": "service", "service": "private"}, ["service=private"]),
         ({"highway": "residential", "sidewalk": "separate"}, ["sidewalk=separate"]),
         ({"highway": "construction"}, ["highway=construction"]),
         ({"leisure": "track"}, ["no highway tag"]),
     ],
 )
-def test_excluded_by_follows_osmnx(tags, reasons):
-    assert osm_gaps.excluded_by(tags, osm_gaps.walk_filter()) == reasons
+def test_excluded_by_follows_the_graphs_filters(tags, reasons):
+    assert osm_gaps.excluded_by(tags, osm_gaps.way_filters()) == reasons
+
+
+def test_excluded_by_osmnx_alone_drops_every_cycleway():
+    walk_only = osm_gaps.way_filters([street_graph.OSMNX_WALK_FILTER])
+    tags = {"highway": "cycleway", "foot": "designated"}
+
+    assert osm_gaps.excluded_by(tags, walk_only) == ["highway=cycleway"]
 
 
 @pytest.mark.parametrize(
     ("tags", "fragment"),
     [
-        ({"highway": "cycleway", "foot": "designated"}, "already allows walking"),
-        ({"highway": "cycleway"}, "If walkers may use a highway=cycleway"),
+        ({"highway": "cycleway", "foot": "no"}, "signs on the ground"),
         ({"leisure": "track"}, "no highway=* tag"),
-        ({"highway": "pedestrian", "area": "yes"}, "linear ways only"),
+        ({"highway": "footway", "area": "yes"}, "highway=pedestrian plazas"),
         ({"highway": "residential", "sidewalk": "separate"}, "separate ways"),
         ({"highway": "construction"}, "open on the ground"),
         ({"highway": "footway", "access": "private"}, "signs on the ground"),
     ],
 )
 def test_exclusion_hint(tags, fragment):
-    reasons = osm_gaps.excluded_by(tags, osm_gaps.walk_filter())
+    reasons = osm_gaps.excluded_by(tags, osm_gaps.way_filters())
 
     assert fragment in osm_gaps.exclusion_hint(tags, reasons)
 
@@ -211,19 +247,18 @@ def test_exclusion_hint(tags, fragment):
 @pytest.mark.parametrize(
     ("tags", "strict"),
     [
-        ({"highway": "cycleway", "foot": "designated"}, True),
-        ({"highway": "cycleway", "foot": "yes"}, True),
-        ({"highway": "pedestrian", "area": "yes"}, True),
-        # Walking is not recorded as allowed, so OSM may be what is wrong.
-        ({"highway": "cycleway"}, False),
-        ({"highway": "cycleway", "foot": "designated", "access": "private"}, False),
+        ({"highway": "footway", "area": "yes"}, True),
+        ({"highway": "service", "area": "yes"}, True),
+        # Walkers are kept off, so OSM may be what is wrong.
+        ({"highway": "cycleway", "foot": "no"}, False),
+        ({"highway": "footway", "area": "yes", "access": "private"}, False),
         ({"highway": "footway", "access": "private"}, False),
         ({"highway": "residential", "sidewalk": "separate"}, False),
         ({"leisure": "track"}, False),
     ],
 )
 def test_filter_is_strict(tags, strict):
-    reasons = osm_gaps.excluded_by(tags, osm_gaps.walk_filter())
+    reasons = osm_gaps.excluded_by(tags, osm_gaps.way_filters())
 
     assert osm_gaps.filter_is_strict(tags, reasons) is strict
 
@@ -311,7 +346,7 @@ def test_which_places_are_worth_checking_in_osm(report):
 
     assert worth == {
         GapClass.NO_WAY: True,
-        # A shared path tagged foot=designated: osmnx's filter, not OSM.
+        # A footway mapped as an area: osmnx's filter, not OSM.
         GapClass.EXCLUDED: False,
         # Cut off with no walkable way at its nodes: a real gap.
         GapClass.DISCONNECTED: True,
@@ -333,11 +368,11 @@ def test_excluded_names_the_way_and_its_tags(report):
 
     (evidence,) = candidate.ways
     assert evidence.way.id == 301
-    assert evidence.excluded_by == ["highway=cycleway"]
-    assert evidence.way.tags["foot"] == "designated"
+    assert evidence.excluded_by == ["area=yes"]
+    assert evidence.way.tags["surface"] == "paving_stones"
     assert candidate.explained_share == pytest.approx(1, abs=0.05)
-    assert "way 301 (highway=cycleway, foot=designated" in candidate.evidence()
-    assert "excluded by highway=cycleway" in candidate.evidence()
+    assert "way 301 (highway=footway, area=yes)" in candidate.evidence()
+    assert "excluded by area=yes" in candidate.evidence()
 
 
 def test_disconnected_names_the_piece_and_the_gap(report):
@@ -352,9 +387,9 @@ def test_disconnected_names_the_piece_and_the_gap(report):
 
 
 def test_a_piece_joined_through_an_excluded_way_says_so(graph):
-    # A shared path from the cut-off footway's east end up to the north street.
+    # A footway area from the cut-off footway's east end up to the north street.
     ways = OSM_WAYS | {
-        302: ({"highway": "cycleway", "foot": "designated"}, [(450, 450), (500, 600)])
+        302: ({"highway": "footway", "area": "yes"}, [(450, 450), (500, 600)])
     }
 
     result = osm_gaps.find_gaps(
@@ -365,7 +400,7 @@ def test_a_piece_joined_through_an_excluded_way_says_so(graph):
     (evidence,) = candidate.ways
     assert evidence.way.id == 201
     assert [way.id for way in evidence.joined_via] == [302]
-    assert "it is joined to way 302 (highway=cycleway" in candidate.evidence()
+    assert "it is joined to way 302 (highway=footway, area=yes)" in candidate.evidence()
     assert "probably reaches the rest through it" in candidate.evidence()
     assert not candidate.worth_checking
 
@@ -393,7 +428,7 @@ def test_a_piece_with_no_excluded_way_at_its_nodes_is_a_real_gap(report):
 
 
 def test_the_evidence_names_the_ways_most_of_it_is_on(graph):
-    # Five consecutive pieces of the cycleway, one per 70 m.
+    # Five consecutive pieces of the footway area, one per 70 m.
     pieces = {
         310 + i: (OSM_WAYS[301][0], [(600 + 70 * i, 150), (670 + 70 * i, 150)])
         for i in range(5)
@@ -406,10 +441,10 @@ def test_the_evidence_names_the_ways_most_of_it_is_on(graph):
     (candidate,) = result.candidates
     assert len(candidate.ways) == 5
     assert sum(e.explained_m for e in candidate.ways) == pytest.approx(350, abs=1)
-    assert candidate.evidence().count("excluded by highway=cycleway") == 3
+    assert candidate.evidence().count("excluded by area=yes") == 3
     assert "; and 2 more way(s). " in candidate.evidence()
     # Three ways with the same tags give their hint once.
-    assert candidate.evidence().count("already allows walking") == 1
+    assert candidate.evidence().count("highway=pedestrian plazas") == 1
 
 
 def test_not_in_graph(report):
@@ -417,6 +452,94 @@ def test_not_in_graph(report):
 
     assert evidence.way.id == 401
     assert "rebuild" in evidence.hint()
+
+
+@pytest.mark.parametrize("foot", ["designated", "yes", None])
+def test_a_shared_path_is_one_the_graph_should_have(graph, foot):
+    tags = {"highway": "cycleway", "bicycle": "designated"}
+    if foot:
+        tags["foot"] = foot
+    ways = {301: (tags, OSM_WAYS[301][1])}
+
+    result = osm_gaps.find_gaps(
+        make_runs([RUN_PATHS[2]]), graph, AREA, FETCH_AREA, FakeFetch(ways)
+    )
+
+    (candidate,) = result.candidates
+    assert candidate.gap_class is GapClass.NOT_IN_GRAPH
+    assert not candidate.worth_checking
+
+
+def test_a_cycleway_closed_to_walkers_is_worth_checking(graph):
+    ways = {301: ({"highway": "cycleway", "foot": "no"}, OSM_WAYS[301][1])}
+
+    result = osm_gaps.find_gaps(
+        make_runs([RUN_PATHS[2]]), graph, AREA, FETCH_AREA, FakeFetch(ways)
+    )
+
+    (candidate,) = result.candidates
+    assert candidate.gap_class is GapClass.EXCLUDED
+    assert candidate.ways[0].excluded_by == ["foot=no"]
+    assert "signs on the ground" in candidate.evidence()
+    assert candidate.worth_checking
+
+
+# A plaza the graph has, by its outline, joined to the ring's east corner.
+PLAZA_NODES = {31: (600, 250), 32: (900, 250), 33: (900, 400), 34: (600, 400)}
+PLAZA_XY = [PLAZA_NODES[n] for n in (31, 32, 33, 34, 31)]
+PLAZA_TAGS = {"highway": "pedestrian", "area": "yes"}
+
+
+@pytest.fixture
+def plaza_graph():
+    return metre_graph(
+        RING_NODES | PLAZA_NODES,
+        RING_WAYS | {601: [31, 32, 33, 34, 31], 602: [32, 3]},
+    )
+
+
+def test_a_run_across_a_routable_plaza_is_on_the_network(plaza_graph):
+    ways = OSM_WAYS | {601: (PLAZA_TAGS, PLAZA_XY)}
+    # Across the middle, 75 m from the outline either side.
+    across = [(610, 325), (890, 325)]
+
+    result = osm_gaps.find_gaps(
+        make_runs([across]), plaza_graph, AREA, FETCH_AREA, FakeFetch(ways)
+    )
+
+    assert result.candidates == []
+    assert result.across_areas == 1
+    assert "1 more cross(es) the middle of a plaza" in osm_gaps.summary(result)
+
+
+def test_a_plaza_the_graph_lacks_is_not_in_graph(graph):
+    ways = OSM_WAYS | {601: (PLAZA_TAGS, PLAZA_XY)}
+
+    result = osm_gaps.find_gaps(
+        make_runs([[(610, 325), (890, 325)]]), graph, AREA, FETCH_AREA, FakeFetch(ways)
+    )
+
+    (candidate,) = result.candidates
+    assert candidate.gap_class is GapClass.NOT_IN_GRAPH
+    assert candidate.ways[0].way.id == 601
+    assert result.across_areas == 0
+
+
+def test_a_routable_path_mapped_further_than_the_graph_is_not_in_graph():
+    # The graph has the path only as far as (700, 300); OSM has it go on east.
+    graph = metre_graph(RING_NODES | {36: (700, 300)}, RING_WAYS | {603: [2, 36]})
+    ways = OSM_WAYS | {
+        603: ({"highway": "footway"}, [(500, 0), (700, 300), (950, 300)])
+    }
+
+    result = osm_gaps.find_gaps(
+        make_runs([[(720, 300), (950, 300)]]), graph, AREA, FETCH_AREA, FakeFetch(ways)
+    )
+
+    (candidate,) = result.candidates
+    assert candidate.gap_class is GapClass.NOT_IN_GRAPH
+    assert candidate.ways[0].way.id == 603
+    assert result.across_areas == 0
 
 
 def test_routable_streets_are_never_evidence(report):
@@ -441,7 +564,7 @@ def test_osm_is_not_asked_when_nothing_leaves_the_network(graph):
 
 
 def test_a_way_explaining_too_little_is_no_way(graph):
-    # The cycleway only covers the first 100 m of the 350 m stretch.
+    # The footway area only covers the first 100 m of the 350 m stretch.
     short = {301: (OSM_WAYS[301][0], [(600, 150), (700, 150)])}
 
     result = osm_gaps.find_gaps(
@@ -459,8 +582,8 @@ def test_the_report_counts_what_was_checked(report):
     # Everything but the 600 m run outside the area.
     assert report.checked_km == pytest.approx(2.6, abs=0.01)
     assert report.osm_way_count == len(OSM_WAYS)
-    # The freeway beside the cycleway is near the run but never nearest to it.
-    assert report.exclusion_counts() == {"highway=cycleway": 1}
+    # The freeway beside the footway is near the run but never nearest to it.
+    assert report.exclusion_counts() == {"area=yes": 1}
     assert report.counts() == dict.fromkeys(GapClass, 1)
 
 
@@ -470,7 +593,7 @@ def test_summary(report):
     assert "4 place(s) where runs leave the network" in text
     assert "2 of them worth checking in OSM" in text
     assert "  Excluded by tags: 1" in text
-    assert "  highway=cycleway: 1" in text
+    assert "  area=yes: 1" in text
     assert f"checked against {len(OSM_WAYS)} mapped OSM way(s)" in text
 
 
@@ -510,8 +633,8 @@ def test_geojson(report, tmp_path):
     assert way["id"] == 301
     assert way["url"] == "https://www.openstreetmap.org/way/301"
     assert way["edit_url"] == "https://www.openstreetmap.org/edit?editor=id&way=301"
-    assert way["tags"]["bicycle"] == "designated"
-    assert way["excluded_by"] == ["highway=cycleway"]
+    assert way["tags"]["surface"] == "paving_stones"
+    assert way["excluded_by"] == ["area=yes"]
 
 
 def test_csv(report, tmp_path):
@@ -628,6 +751,7 @@ def data_dir(graph, tmp_path):
         tmp_path / "suburbs.geojson", driver="GeoJSON"
     )
     graph.graph["suburb_set"] = '["TOYVILLE"]'
+    graph.graph["way_filters"] = json.dumps(list(street_graph.WAY_FILTERS))
     ox.save_graphml(graph, tmp_path / street_graph.GRAPHML_FILENAME)
     return tmp_path
 

@@ -7,11 +7,11 @@ place, and checks each place against OpenStreetMap data for the area:
 
 * **no OSM way** - nothing mapped there that anyone could walk on;
 * **excluded by tags** - a way is mapped there, but its tags keep it out of
-  the walk network; the way and the tags that exclude it are named;
-* **disconnected** - a way the walk network includes is mapped there, but it
+  the walking graph; the way and the tags that exclude it are named;
+* **disconnected** - a way the walking graph includes is mapped there, but it
   sits in a piece of the network that never joins the rest, so pruning to
   the largest component dropped it;
-* **not in graph** - a way the walk network includes is mapped there and the
+* **not in graph** - a way the walking graph includes is mapped there and the
   cached graph lacks it, usually because the graph predates an OSM edit.
 
 It writes a GeoJSON of the places, a CSV list and an HTML map under
@@ -45,10 +45,9 @@ import numpy as np
 import osmnx as ox
 import pandas as pd
 import shapely
-from osmnx import _overpass
 from osmnx._errors import InsufficientResponseError
 from pyproj import Transformer
-from shapely.geometry import MultiLineString
+from shapely.geometry import MultiLineString, MultiPolygon, Polygon
 from shapely.geometry.base import BaseGeometry
 
 from . import paths, run_store, street_graph
@@ -71,7 +70,7 @@ MAP_FILENAME = "osm_gaps.html"
 PAGE_TITLE = "Possible OpenStreetMap corrections"
 
 # What is fetched from OSM to explain a stretch: every highway=* way, which
-# is all the walk network chooses from, plus the few other ways people walk
+# is all the walking graph chooses from, plus the few other ways people walk
 # or run on that carry no highway tag at all.
 OSM_TAGS = {
     "highway": True,
@@ -141,7 +140,6 @@ EVIDENCE_TAGS = (
     "public_transport",
     "name",
 )
-FOOT_ALLOWED = {"yes", "designated", "permissive"}
 
 OSM_URL = "https://www.openstreetmap.org"
 VIEW_ZOOM = 18
@@ -188,7 +186,7 @@ RULE = "#b5b3ad"
 RUN_TRACE_COLOR = "#52514e"
 
 
-# --- The walk filter ---------------------------------------------------------
+# --- The way filters ---------------------------------------------------------
 
 _CLAUSE = r'\["(?P<key>[^"]+)"(?:(?P<op>!?~)"(?P<pattern>[^"]*)")?\]'
 
@@ -227,33 +225,63 @@ def parse_filter(text: str) -> list[FilterClause]:
     ]
 
 
-def walk_filter(network_type: str = street_graph.NETWORK_TYPE) -> list[FilterClause]:
-    """The clauses osmnx selects the graph's ways with.
+@dataclass(frozen=True)
+class WayFilter:
+    """One Overpass way filter: a way it admits passes all of its clauses."""
 
-    Read from osmnx itself, so the classification follows the graph's own
-    rules rather than a copy of them that could drift.
+    clauses: tuple[FilterClause, ...]
+
+    @property
+    def specificity(self) -> int:
+        """How many clauses pick a value, such as ``["highway"~"^cycleway$"]``.
+
+        osmnx's walk filter picks none: it takes every ``highway=*`` way and
+        then excludes some.
+        """
+        return sum(c.op == "~" for c in self.clauses)
+
+    def applies_to(self, tags: dict[str, str]) -> bool:
+        """Whether ``tags`` are of the kind of way this filter is for."""
+        return all(c.admits(tags) for c in self.clauses if c.op != "!~")
+
+    def failures(self, tags: dict[str, str]) -> list[str]:
+        return [c.describe_failure(tags) for c in self.clauses if not c.admits(tags)]
+
+
+def way_filters(
+    texts: tuple[str, ...] | list[str] = street_graph.WAY_FILTERS,
+) -> list[WayFilter]:
+    """The filters the graph's ways are selected with.
+
+    Read from :mod:`melbourne_run.street_graph`, which reads the first from
+    osmnx itself, so the classification follows the graph's own rules rather
+    than a copy of them that could drift.
     """
-    return parse_filter(_overpass._get_network_filter(network_type))
+    return [WayFilter(tuple(parse_filter(text))) for text in texts]
 
 
-def excluded_by(tags: dict[str, str], clauses: list[FilterClause]) -> list[str]:
-    """Each tag of ``tags`` that keeps the way out of the network, if any."""
-    return [c.describe_failure(tags) for c in clauses if not c.admits(tags)]
+def excluded_by(tags: dict[str, str], filters: list[WayFilter]) -> list[str]:
+    """Each tag of ``tags`` that keeps the way out of the network, if any.
+
+    A way is in the network when any filter admits it. When none does, the
+    reasons are those of the most specific filter meant for its kind of way:
+    a cycleway's are its shared-path filter's, so ``foot=no`` and not
+    ``highway=cycleway``; any other way's are osmnx's walk filter's.
+    """
+    if any(not f.failures(tags) for f in filters):
+        return []
+    applicable = [f for f in filters if f.applies_to(tags)] or filters[:1]
+    return max(applicable, key=lambda f: f.specificity).failures(tags)
 
 
 def filter_is_strict(tags: dict[str, str], reasons: list[str]) -> bool:
     """Whether OSM's tags let people walk the way and only osmnx excludes it.
 
-    osmnx's walk filter drops every ``highway=cycleway``, even a shared path
-    tagged ``foot=designated``, and every way mapped as an area. Neither is
-    an OSM error.
+    osmnx's walk filter drops every way mapped as an area. The graph adds
+    back pedestrian plazas, but an area=yes footway, say, is still left out.
+    That is not an OSM error.
     """
-    allowed = set()
-    if tags.get("highway") == "cycleway" and tags.get("foot") in FOOT_ALLOWED:
-        allowed.add("highway=cycleway")
-    if tags.get("area") == "yes" and tags.get("highway"):
-        allowed.add("area=yes")
-    return bool(reasons) and set(reasons) <= allowed
+    return bool(reasons) and bool(tags.get("highway")) and set(reasons) == {"area=yes"}
 
 
 def exclusion_hint(tags: dict[str, str], reasons: list[str]) -> str:
@@ -264,15 +292,9 @@ def exclusion_hint(tags: dict[str, str], reasons: list[str]) -> str:
     """
     highway = tags.get("highway")
     if filter_is_strict(tags, reasons):
-        if "highway=cycleway" in reasons:
-            return (
-                "A highway=cycleway tagged foot=yes or foot=designated already "
-                "allows walking; osmnx's walk filter drops every "
-                "highway=cycleway regardless."
-            )
         return (
-            "A way mapped with area=yes is an area; the walk network follows "
-            "linear ways only."
+            "A way mapped with area=yes is an area; the walking graph follows "
+            "linear ways, and the outlines of highway=pedestrian plazas, only."
         )
     if "no highway tag" in reasons:
         return (
@@ -288,12 +310,6 @@ def exclusion_hint(tags: dict[str, str], reasons: list[str]) -> str:
         return (
             f"A highway={highway} way is not in use; check whether it is open "
             "on the ground now."
-        )
-    if highway == "cycleway":
-        return (
-            "If walkers may use a highway=cycleway, foot=yes or "
-            "foot=designated records that, though osmnx's walk filter drops "
-            "highway=cycleway anyway."
         )
     if any(r.split("=")[0] in {"access", "foot", "service"} for r in reasons):
         return (
@@ -419,6 +435,10 @@ class GraphWays:
             self.components.append(component)
             self.component_of.update(dict.fromkeys(component, i))
 
+    def is_routable(self, way_id: int) -> bool:
+        """Whether the routable graph has an edge of ``way_id``."""
+        return bool(self.way_nodes.get(way_id, set()) & self.routable_nodes)
+
     def dropped_component(self, way_id: int) -> set | None:
         """The pruned-away component holding ``way_id``, if it is in one."""
         nodes = self.way_nodes.get(way_id)
@@ -469,7 +489,7 @@ class WayEvidence:
             )
             if self.joined_via:
                 ways = ", ".join(w.summary() for w in self.joined_via)
-                text += f"; it is joined to {ways}, excluded from the walk network"
+                text += f"; it is joined to {ways}, excluded from the walking graph"
             return text
         return f"{text}: walkable, but the cached graph has no edge of it here"
 
@@ -480,7 +500,7 @@ class WayEvidence:
         if self.status is GapClass.DISCONNECTED:
             if self.joined_via:
                 return (
-                    "Joined to a way OSM marks walkable but the walk network "
+                    "Joined to a way OSM marks walkable but the walking graph "
                     "excludes, the piece probably reaches the rest through it."
                 )
             return "Check whether a junction or a connecting path is missing in OSM."
@@ -496,6 +516,8 @@ class Candidate:
     explained_share: float = 0.0
     ways: list[WayEvidence] = field(default_factory=list)
     rank: int = 0
+    # The share of the place inside an area whose outline is routable.
+    routable_area_share: float = 0.0
 
     @property
     def run_ids(self) -> list[str]:
@@ -637,14 +659,14 @@ def attribute(candidate: Candidate, ways: list[OsmWay]) -> tuple[np.ndarray, flo
 
 
 def _joined_via(
-    component: set, graph_ways: GraphWays, osm_ways: OsmWays, clauses
+    component: set, graph_ways: GraphWays, osm_ways: OsmWays, filters
 ) -> list[OsmWay]:
     """The walkable ways osmnx excludes that pass through ``component``'s nodes."""
     nodes = shapely.multipoints(graph_ways.points(component))
     return [
         way
         for way in osm_ways.near(nodes, JOIN_TOLERANCE_M)
-        if filter_is_strict(way.tags, excluded_by(way.tags, clauses))
+        if filter_is_strict(way.tags, excluded_by(way.tags, filters))
     ]
 
 
@@ -652,17 +674,29 @@ def classify(
     candidate: Candidate,
     osm_ways: OsmWays,
     graph_ways: GraphWays,
-    clauses: list[FilterClause],
+    filters: list[WayFilter],
 ) -> Candidate:
     """Set ``candidate``'s class and evidence from the mapped ways near it."""
     nearby = osm_ways.near(candidate.geometry, WAY_MATCH_M)
     credited, candidate.explained_share = attribute(candidate, nearby)
 
-    evidence = []
+    evidence, routable_m = [], 0.0
     for way, explained in zip(nearby, credited, strict=True):
         if explained < MIN_EVIDENCE_M:
             continue
-        reasons = excluded_by(way.tags, clauses)
+        reasons = excluded_by(way.tags, filters)
+        # Every point of a stretch is further than WAY_MATCH_M from each
+        # routable edge, so a routable area can only be credited with part of
+        # it from inside: across a plaza the graph follows by its outline.
+        # That part is on the network. A routable line credited here runs
+        # past the graph's edges of it, so it stays evidence.
+        if (
+            not reasons
+            and isinstance(way.geometry, Polygon | MultiPolygon)
+            and graph_ways.is_routable(way.id)
+        ):
+            routable_m += float(explained)
+            continue
         component = None if reasons else graph_ways.dropped_component(way.id)
         if reasons:
             status = GapClass.EXCLUDED
@@ -679,13 +713,14 @@ def classify(
                     graph_ways.gap_to_routable_m(component) if component else None
                 ),
                 joined_via=(
-                    _joined_via(component, graph_ways, osm_ways, clauses)
+                    _joined_via(component, graph_ways, osm_ways, filters)
                     if component
                     else []
                 ),
             )
         )
 
+    candidate.routable_area_share = routable_m / candidate.total_m
     if not evidence or candidate.explained_share < MIN_EXPLAINED_SHARE:
         candidate.gap_class = GapClass.NO_WAY
         candidate.ways = []
@@ -715,6 +750,8 @@ class Report:
     total_km: float
     graph_created: str | None
     osm_way_count: int
+    # Places left out because most of each lies inside a routable area.
+    across_areas: int = 0
 
     def counts(self) -> dict[GapClass, int]:
         return {g: sum(c.gap_class is g for c in self.candidates) for g in GapClass}
@@ -741,7 +778,7 @@ def find_gaps(
     coverage,
     fetch_area,
     fetch_ways: Callable[[object], gpd.GeoDataFrame] = fetch_osm_ways,
-    network_type: str = street_graph.NETWORK_TYPE,
+    filters: tuple[str, ...] | list[str] = street_graph.WAY_FILTERS,
 ) -> Report:
     """Find, merge, classify and rank the places ``runs`` leave ``base``.
 
@@ -769,17 +806,19 @@ def find_gaps(
     osm_ways = OsmWays(fetch_ways(fetch_area) if candidates else _no_features())
     if candidates:
         graph_ways = GraphWays(base, routable, network)
-        clauses = walk_filter(network_type)
+        parsed = way_filters(filters)
         for candidate in candidates:
-            classify(candidate, osm_ways, graph_ways, clauses)
+            classify(candidate, osm_ways, graph_ways, parsed)
+    gaps = [c for c in candidates if c.routable_area_share < MIN_EXPLAINED_SHARE]
 
     return Report(
-        candidates=rank(candidates),
+        candidates=rank(gaps),
         runs_checked=runs_checked,
         checked_km=checked_m / 1000,
         total_km=total_m / 1000,
         graph_created=base.graph.get("created_date"),
         osm_way_count=len(osm_ways),
+        across_areas=len(candidates) - len(gaps),
     )
 
 
@@ -1076,6 +1115,11 @@ def summary(report: Report) -> str:
         f"{worth} of them worth checking in OSM; the evidence puts the rest "
         "down to osmnx's walk filter or an old cache."
     )
+    if report.across_areas:
+        lines.append(
+            f"{report.across_areas} more cross(es) the middle of a plaza the "
+            "graph follows by its outline; that is on the network, so not listed."
+        )
     exclusions = report.exclusion_counts()
     if exclusions:
         lines.append("What excludes the main way of each excluded-by-tags place:")
