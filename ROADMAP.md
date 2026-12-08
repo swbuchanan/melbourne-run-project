@@ -12,8 +12,8 @@ Phases 0–4 below are the plan as written; the dated progress entries record wh
 - **Phase 1:** `boundaries.py` defines Melbourne as the Vicmap Admin `LOCALITY_POLYGON` localities whose centroid lies inside `MELBOURNE_BBOX`, cached as `data/suburbs.geojson`.
   The 446 it selects are frozen in `tracked_data/melbourne_localities.csv`, which is what the published total counts.
   Whether the box's edges cut off localities that belong has not been checked against the source data.
-- **Phase 2:** `street_graph.py` builds the walk graph from one combined-polygon OSM fetch, applies `graph_overrides.csv`, and keeps the largest connected component.
-  `graph_overrides.csv` holds 4 `add_edge` rows from 2026-09-04, with no reasons recorded; their node ids have not been checked against the current graph.
+- **Phase 2:** `street_graph.py` builds the walk graph from one combined-polygon OSM fetch and keeps the largest connected component; it has no local corrections.
+  `melbourne-run osm-gaps` (`map_matching.py`, `osm_gaps.py`) finds where the runs leave the graph, checks each place against OSM, and writes a local review list and map under `data/osm_gaps/`; corrections are submitted to OSM by hand.
   The graph cache is all-or-nothing on the exact suburb list, so growing from a few inner suburbs to the whole metro area means one large Overpass fetch, repeated whenever the list changes.
 - **Phase 3:** `progress.py` treats each run in the tracked store (`run_store.py`, `tracked_data/`) as a line, counts every suburb the line goes inside and credits each suburb with the length inside it, and `publish.py` writes the map and numbers the website shows.
   Every run counts, wherever it starts; `progress.py` also flags the runs that start within `boundaries.HOME_RADIUS_M` (1 km) of home and counts the suburbs they reach alongside.
@@ -23,6 +23,7 @@ Phases 0–4 below are the plan as written; the dated progress entries record wh
 - **Phase 4:** v1 is built.
   `planner.py` ranks the unvisited suburbs within a radius of `boundaries.HOME_LATLON` (8 km by default) by street distance, routing into each to 50 m inside it, and `melbourne-run plan` prints the ranking and writes one route, out and back, to `data/routes/`.
   Its graph is `street_graph.build_graph` over every suburb within the radius, so it shares the one graph cache with the notebooks' 8-suburb list.
+  `map_matching.py` measures where a run leaves the graph, not which edges it ran along.
   v2 (routes of a target length) and v3 (public transport to far suburbs) are not started.
   Minimising retraced steps was dropped by the owner on 2026-12-08.
 - **Supporting pipeline:** `all_activity_getter.py` downloads runs into `gpx/` using `strava2gpx.py`, a modified copy of jime567/strava2gpx kept in the package with its MIT licence in `LICENSE.strava2gpx`.
@@ -42,7 +43,8 @@ Settled; revisit only with the owner.
 - The tracked polygons are simplified together, as a coverage (`shapely.coverage_simplify`), so neighbouring suburbs share their boundaries instead of overlapping along them.
 - A locality is in Melbourne when its centroid lies inside `MELBOURNE_BBOX`, not when it merely touches the box; the result is frozen as a tracked list.
 - The street graph comes from a single combined-polygon OSM fetch, not per-suburb fetches merged together.
-- The base graph is regenerable and gitignored; hand edits live only in `graph_overrides.csv`.
+- The graph is regenerable and gitignored, and is OpenStreetMap's walk network plus pruning only: no local edits.
+  Where OSM is wrong, the correction goes into OSM, submitted by hand; this project only ever reads from OSM.
 - Simple file formats (GeoJSON, GraphML, CSV, JSON), no database and no new frameworks; use the libraries already in `pyproject.toml`.
 - Melbourne runs are selected by location, not by date: most of `gpx/` is Canberra and travel runs.
 - Every run counts toward coverage, wherever it starts.
@@ -81,6 +83,29 @@ Settled; revisit only with the owner.
 - **CI had gone red on master.** The daily sync added six runs to the store, and its pushes, made with the workflow's `GITHUB_TOKEN`, do not start CI, so the golden tests that still expected 30 runs failed only on the next pull request.
   `tests/test_tracked_data.py` now pins its headline numbers to the runs that started before 2026-11-06, which no run starting after that date can change; the privacy and store checks cover every stored run.
   `test_paths` compares the status printed from outside the repository with the in-process summary instead of fixed figures.
+- **The hand-override layer is retired.** `graph_overrides.csv` held 4 `add_edge` rows from 2026-09-04 with no reasons, never checked against the graph, and the mechanism worked poorly.
+  It is gone, with `apply_overrides` and its helpers, `paths.GRAPH_OVERRIDES_CSV`, and the notebook's click-to-edit override writer (and the `ipyleaflet` and `ipywidgets` dev dependencies only it used).
+  `build_graph(suburbs, data_dir)` is now the OSM fetch plus pruning; `street_graph.suburbs_polygon` and `fetch_polygon` expose the area the graph covers and the area it is fetched over.
+- **New: `melbourne-run osm-gaps`.** Where the graph and the ground disagree, the fix belongs in OpenStreetMap, so the runs are used to find where to look.
+  `map_matching.py` samples each stored run every 5 m and measures the distance to the nearest edge of the routable graph; a stretch more than 30 m from every edge for at least 50 m is off the network.
+  This replaces the notebook's nearest-node and shortest-path stitching, which asked a different question (is the graph's route much longer?) and mixed GPS noise into every short hop; the notebook is now a thin driver over the module.
+  `osm_gaps.py` merges stretches from different runs at the same place, ranks places by runs and then by distance off the network, and checks each against the ways OSM maps there.
+  The classes are no OSM way, excluded by tags (naming the way and the tags), disconnected (in a pruned piece, with how close it comes to the rest), and not in the cached graph.
+  The walk filter's clauses are read from osmnx itself, so "excluded by tags" names exactly what keeps a way out of the graph.
+  Each part of a place is credited to its nearest mapped way only, so a freeway beside a shared path does not claim the running on the path.
+  Each place is marked worth checking in OSM unless its way is walkable by its OSM tags and only osmnx's walk filter keeps it, or the piece it is in, out of the graph.
+  The OSM ways are fetched once over the graph's own polygon, never around the places, so no query sent to the public Overpass servers is centred on where the runs went.
+  Outputs are `data/osm_gaps/osm_gaps.{geojson,csv,html}`, local only, with openstreetmap.org view and iD links per place; nothing is written to OSM.
+- **First run, against a graph fetched today for `SUBURBS_WITHIN_10KM_OF_SOUTHBANK`.** 32 of the 36 runs lie inside the graph's area (the 4 from Box Hill do not): 294.7 of 322.3 km checked.
+  55.3 km of that is off the network, at 68 places: 3 with no OSM way, 64 excluded by tags, 1 disconnected, 0 missing from the graph.
+  The main way of 60 of the 64 excluded places is `highway=cycleway`, 59 of them already tagged `foot=designated` or `foot=yes`; 3 more are plazas mapped with `area=yes`, and 1 is a private service road.
+  The disconnected place is a footway piece whose only connections are such cycleways.
+  So OpenStreetMap is largely right here: the real gap is osmnx's walk filter, which drops every `highway=cycleway`, including Victoria's shared paths, and every `area=yes` plaza.
+  The 5 places marked worth checking are the 3 with no OSM way, the 1 cycleway with no `foot` tag and the private service road, all seen in one run each.
+- **Open decision, for the owner:** whether the graph should admit `highway=cycleway` unless `foot=no` (and walkable plazas) with a custom osmnx filter instead of `network_type="walk"`.
+  It would put the shared paths the runs actually use into the graph that Phase 4 plans on, so it changes routes; it is not done here.
+- **Known blind spots:** distance alone cannot find a missing way within 30 m of a mapped one (a footpath beside a road), or a missing junction between ways that pass close without meeting.
+  The caches are not refreshed on their own: delete `data/street_graph.graphml` and `cache/` to see OSM edits made since.
 - **Not done, next:** v2, routes planned to a target run length; v3, public transport to the far suburbs, a separate spike.
 - **State at this entry:** 36 Melbourne runs, 322.3 km, 24 of 446 suburbs; 32 runs from home, reaching 22 suburbs.
 
@@ -174,13 +199,14 @@ Promote notebook logic into real modules so notebooks become thin drivers (match
 
 ## Phase 2 — Graph-based route-planning map (done)
 
-This is the phase the README explicitly flags as needing to be "easy to edit later," since real-world conditions (closed paths, missing connections) won't match government/OSM data. Design: separate the **regenerable base graph** from **hand-edited overrides**.
+This is the phase the README explicitly flags as needing to be "easy to edit later," since real-world conditions (closed paths, missing connections) won't match government/OSM data. Design as first planned: separate the **regenerable base graph** from **hand-edited overrides**.
+The override layer was retired on 2026-12-08 (see that progress entry): the graph is the OSM fetch plus pruning, and corrections go into OpenStreetMap itself, found with `melbourne-run osm-gaps`.
 
 **New module:** `src/melbourne_run/street_graph.py`:
 - `fetch_base_graph(suburbs, data_dir)` — unions the requested suburbs' boundary polygons (via `boundaries.load_suburbs()`) into one buffered polygon and pulls the whole area in a single `osmnx.graph_from_polygon(..., network_type="walk")` call, cached to `data/street_graph.graphml` (networkx's native, text-based format). Caching is all-or-nothing on the exact suburb list.
-- `apply_overrides(graph, overrides_path)` — reads a small hand-maintained `graph_overrides.csv` (columns: `action` [`remove_edge`/`add_edge`/`close_path`], `node_a`, `node_b`, optional `lat`/`lon` for new nodes, `reason`, `date`) and mutates the graph. This CSV is the file actually edited after a real run reveals a closed path or missing connection — small, diffable, git-tracked (unlike the regenerated base graph).
-- `prune_to_largest_component(graph)` — keeps only the largest weakly-connected component, reporting node-count/centroid summaries of whatever else it drops (candidates for `graph_overrides.csv` rows).
-- `build_graph(data_dir)` — loads base + applies overrides + prunes, returns the final `networkx.MultiDiGraph` for Phases 3–4.
+- ~~`apply_overrides(graph, overrides_path)` — reads a small hand-maintained `graph_overrides.csv` and mutates the graph.~~ Retired 2026-12-08.
+- `prune_to_largest_component(graph)` — keeps only the largest weakly-connected component, reporting node-count/centroid summaries of whatever else it drops.
+- `build_graph(suburbs, data_dir)` — loads base + prunes, returns the final `networkx.MultiDiGraph` for Phase 4.
 
 **Scope decision (revised — see Progress log above):** originally fetched per-suburb and merged via `networkx.compose`, but that fragmented the graph badly at suburb boundaries. Now fetches the whole requested area as one combined polygon in a single call; the trade-off is losing per-suburb incremental caching (any suburb-list change re-fetches everything), in exchange for a graph that's actually usable for pathfinding.
 
@@ -211,7 +237,7 @@ The plan as first written:
 
 Each phase is verifiable independently, without a UI:
 - Phase 1: run `boundaries.load_suburbs()` in a REPL/notebook cell, confirm suburb count and that `suburb_containing(-37.82, 144.96)` (Southbank) returns the right name.
-- Phase 2: `street_graph.build_graph()` returns a non-empty `MultiDiGraph`; plot it with `folium`/`ox.plot_graph` to sanity-check connectivity; test one manual override actually removes/adds the intended edge.
+- Phase 2: `street_graph.build_graph()` returns a non-empty `MultiDiGraph`; plot it with `folium`/`ox.plot_graph` to sanity-check connectivity; `melbourne-run osm-gaps` shows where the runs and the graph disagree.
 - Phase 3: run `progress.summary()` against existing `gpx/`/`all_routes.csv` data and manually confirm a couple of known-run suburbs show as "hit".
 - Phase 4: request a path from Southbank to a known unhit suburb, plot it on folium, eyeball that it's a sane walking route.
 

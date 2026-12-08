@@ -36,8 +36,6 @@ PUBLISH_DIR = REPO_ROOT / "publish"
 # Gitignored: osmnx's cache of Overpass responses.
 OSMNX_CACHE_DIR = REPO_ROOT / "cache"
 
-# Tracked and hand-edited: corrections to the OpenStreetMap street graph.
-GRAPH_OVERRIDES_CSV = REPO_ROOT / "graph_overrides.csv"
 # Gitignored: the every-route map and its route list.
 ALL_ROUTES_CSV = REPO_ROOT / "all_routes.csv"
 ALL_ROUTES_HTML = REPO_ROOT / "all_routes.html"

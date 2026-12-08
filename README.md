@@ -11,7 +11,8 @@ I also intend to develop a framework to help me plan my routes in an optimal way
 # Current state
 
 - **Melbourne is defined** as the 446 Vicmap Admin localities (the gazetted suburb boundaries) whose centroid lies inside a metro bounding box, frozen as a tracked list; see [What counts as Melbourne](#what-counts-as-melbourne).
-- **A street graph for route planning** is built from the OpenStreetMap walk network, with hand-edited corrections in `graph_overrides.csv`, in `src/melbourne_run/street_graph.py`.
+- **A street graph for route planning** is built from the OpenStreetMap walk network alone, in `src/melbourne_run/street_graph.py`.
+- **Possible OpenStreetMap corrections**: `melbourne-run osm-gaps` finds where the runs leave the street graph, checks each place against OpenStreetMap, and writes a local list and map to review; see [Finding OpenStreetMap corrections](#finding-openstreetmap-corrections).
 - **The progress tracker** counts runs, kilometres, and suburbs visited and remaining, and publishes a map and the numbers to the website (`progress.py`, `run_store.py`, `publish.py`, and the `melbourne-run` command); see [How a suburb counts as run](#how-a-suburb-counts-as-run).
   It also records which runs start from home, and counts the suburbs those runs reach alongside the totals; see [Runs from home](#runs-from-home).
 - **Strava download**: new runs download from Strava into `gpx/` (`all_activity_getter.py`, with a modified copy of `strava2gpx`), and `past_route_plotter.py` maps every run.
@@ -223,14 +224,65 @@ The Strava API application's Authorization Callback Domain (at <https://www.stra
 4. Put it in `.env` as `REFRESH_TOKEN`, and in the secret with `gh secret set REFRESH_TOKEN --repo swbuchanan/melbourne-run-project`.
 5. Start a new run (Actions → Update runs → Run workflow), or wait for the next day's run.
 
+# Finding OpenStreetMap corrections
+
+The street graph is OpenStreetMap's walk network as osmnx fetches it, with no local corrections.
+Where it disagrees with the ground, the fix belongs in OpenStreetMap, and the runs show where to look.
+Like building the street graph, it needs the suburb boundaries: `data/suburbs.geojson`, or `data/VMADMIN.gdb` to build it from (see [What counts as Melbourne](#what-counts-as-melbourne)).
+From the repository root:
+
+```sh
+uv run melbourne-run osm-gaps
+```
+
+It matches every run in the tracked store to the graph and finds the stretches where a run is more than 30 m from every edge for at least 50 m.
+Stretches from different runs at the same place are merged into one place, and the places are ranked by how many runs pass there, then by how far those runs went off the network.
+Each place is then checked against the ways mapped in OpenStreetMap there, and put in one class:
+
+- **No OSM way**: nothing walkable is mapped there (no `highway=*`, `leisure=track`, `man_made=pier` or platform way within 20 m of most of it).
+  Either a path is missing from OSM, or the run crossed open ground such as a lawn or an oval.
+- **Excluded by tags**: a way is mapped there, but its tags keep it out of the walk network; the way and the tags are named.
+  Many of these are not OSM errors: osmnx's walk filter drops every `highway=cycleway`, including shared paths tagged `foot=designated`, and every area mapped with `area=yes`.
+  Each one carries a hint saying which case it looks like.
+- **Disconnected**: a walkable way is mapped there, but it sits in a piece of the network that never joins the rest, so the graph drops it; the size of the piece and how close it comes to the rest are given.
+  A gap of a few metres usually means a missing junction, unless the piece is joined to an excluded way such as a shared path, which is named when it is.
+- **Not in graph**: a walkable way is mapped there but the cached graph lacks it, usually because the graph was fetched before someone added it; rebuild the graph.
+
+Each place is also marked worth checking in OpenStreetMap or not.
+It is not when the way run on is walkable according to its OSM tags and only osmnx's walk filter keeps it, or the piece it is in, out of the graph, or when OSM already has it and the cache is old.
+The summary printed at the end gives both counts.
+
+It writes three files to `data/osm_gaps/`, which stays on this machine and is never committed or published:
+
+- `osm_gaps.html`, a map of the places with their evidence and links, over faint traces of the runs;
+- `osm_gaps.csv`, one row per place: rank, class, whether it is worth checking, run count, distances, evidence, and links to view the spot on openstreetmap.org and to open it in the iD editor;
+- `osm_gaps.geojson`, the places' geometry with every detail, including all the tags of each way named.
+
+OpenStreetMap's tiles need a Referer, so open the map over HTTP rather than from disk:
+
+```sh
+uv run python -m http.server 8000 --directory data/osm_gaps
+```
+
+Then open <http://localhost:8000/osm_gaps.html>.
+
+The command only reads from OpenStreetMap.
+Check each place on the ground or in imagery before changing anything, and submit corrections on openstreetmap.org yourself.
+
+By default it checks against the graph for `street_graph.SUBURBS_WITHIN_10KM_OF_SOUTHBANK`, which holds every run from home so far; runs elsewhere are not checked.
+`--suburbs` names other suburbs, and the summary it prints says how much of the running lay inside the graph's area.
+The first run fetches that graph, and the ways for the same area, from OpenStreetMap, which takes several minutes.
+Both are cached, in `data/street_graph.graphml` and `cache/`; delete both to see edits made in OpenStreetMap since.
+The distances are constants at the top of `src/melbourne_run/map_matching.py` and `src/melbourne_run/osm_gaps.py`, each with its reasoning.
+Measuring distance alone cannot find a missing way within 30 m of a mapped one, such as a footpath beside a road, or a missing junction between two ways that pass close without meeting.
+
 # Where data lives
 
 | Path | In git | What it holds |
 |---|---|---|
 | `tracked_data/` | yes | The Melbourne runs (`melbourne_runs.json`), the localities that make up Melbourne (`melbourne_localities.csv`) and their simplified polygons (`suburbs_publish.geojson`): everything the tracker is built from |
-| `graph_overrides.csv` | yes | Hand-edited corrections to the street graph |
 | `gpx/` | no | Every run downloaded from Strava, anywhere in the world; the only copy, so back it up separately |
-| `data/` | no | The Vicmap Admin geodatabase `VMADMIN.gdb` and the caches derived from it, such as `suburbs.geojson` and `street_graph.graphml`, and the routes `melbourne-run plan` writes, in `routes/` |
+| `data/` | no | The Vicmap Admin geodatabase `VMADMIN.gdb` and the caches derived from it, such as `suburbs.geojson` and `street_graph.graphml`, the routes `melbourne-run plan` writes, in `routes/`, and the `osm_gaps/` review files |
 | `publish/` | no | The generated map and numbers handed to the website; the workflow pushes them to the `published` branch |
 | `cache/` | no | osmnx's cache of OpenStreetMap (Overpass) responses; regenerated on demand |
 

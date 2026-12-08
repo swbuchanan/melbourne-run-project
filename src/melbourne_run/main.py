@@ -11,6 +11,10 @@ so the workflow can decide whether anything needs committing or publishing.
 
 ``plan`` looks ahead: it ranks the suburbs not yet run by how far they are
 from home along the streets, and writes the route to one of them for a watch.
+
+``osm-gaps`` is separate from all of that: it checks the stored runs against
+the OpenStreetMap street graph and writes a local list of places where OSM
+may need a correction, for the owner to review and submit by hand.
 """
 
 import argparse
@@ -276,6 +280,28 @@ def _positive(cast):
     return parse
 
 
+def osm_gaps(args) -> int:
+    """List the places where runs leave the street graph, for OSM review."""
+    # osm_gaps pulls in folium and the graph code; only this command needs them.
+    from . import osm_gaps as osm_gaps_module
+
+    report, written = osm_gaps_module.main(
+        suburbs=args.suburbs,
+        data_dir=args.data_dir,
+        store=args.store,
+        output_dir=args.output,
+    )
+    print(osm_gaps_module.summary(report))
+    print("\nWrote:")
+    for path in written:
+        print(f"  {path}")
+    print(
+        "These stay on this machine. Review each place and submit any "
+        "correction on openstreetmap.org yourself; nothing was sent to OSM."
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="melbourne-run", description=__doc__.splitlines()[0]
@@ -379,6 +405,33 @@ def build_parser() -> argparse.ArgumentParser:
         f"(default: {paths.DATA_DIR})",
     )
     plan_parser.set_defaults(func=plan)
+
+    gaps_parser = commands.add_parser(
+        "osm-gaps",
+        help="list places where runs leave the OSM street graph, for review",
+    )
+    gaps_parser.add_argument(
+        "--suburbs",
+        nargs="+",
+        metavar="SUBURB",
+        help="the suburbs whose street graph to check against (default: "
+        "street_graph.SUBURBS_WITHIN_10KM_OF_SOUTHBANK)",
+    )
+    gaps_parser.add_argument(
+        "--store",
+        default=run_store.DEFAULT_STORE_PATH,
+        help=f"the run store to check (default: {run_store.DEFAULT_STORE_PATH})",
+    )
+    gaps_parser.add_argument(
+        "--data-dir",
+        default=paths.DATA_DIR,
+        help=f"where the graph and suburb data are cached (default: {paths.DATA_DIR})",
+    )
+    gaps_parser.add_argument(
+        "--output",
+        help="where to write the GeoJSON, CSV and map (default: DATA_DIR/osm_gaps)",
+    )
+    gaps_parser.set_defaults(func=osm_gaps)
 
     return parser
 
