@@ -1,0 +1,279 @@
+{
+  "generated": "2026-12-09T09:00:50+00:00",
+  "runs": 37,
+  "distance_km": 331.9,
+  "suburbs_total": 446,
+  "suburbs_visited": 28,
+  "suburbs_remaining": 418,
+  "percent_visited": 6.3,
+  "first_run": "2026-07-24",
+  "latest_run": "2026-12-09",
+  "min_points": 1,
+  "visited": [
+    {
+      "suburb": "Southbank",
+      "runs": 33,
+      "km": 34.8,
+      "first_run": "2026-08-04"
+    },
+    {
+      "suburb": "Melbourne",
+      "runs": 31,
+      "km": 132.0,
+      "first_run": "2026-08-04"
+    },
+    {
+      "suburb": "South Yarra",
+      "runs": 20,
+      "km": 28.7,
+      "first_run": "2026-08-04"
+    },
+    {
+      "suburb": "Cremorne",
+      "runs": 12,
+      "km": 11.8,
+      "first_run": "2026-09-10"
+    },
+    {
+      "suburb": "South Melbourne",
+      "runs": 7,
+      "km": 7.0,
+      "first_run": "2026-08-13"
+    },
+    {
+      "suburb": "Box Hill",
+      "runs": 4,
+      "km": 20.8,
+      "first_run": "2026-07-24"
+    },
+    {
+      "suburb": "Port Melbourne",
+      "runs": 4,
+      "km": 18.4,
+      "first_run": "2026-08-13"
+    },
+    {
+      "suburb": "Albert Park",
+      "runs": 4,
+      "km": 15.8,
+      "first_run": "2026-08-17"
+    },
+    {
+      "suburb": "Burnley",
+      "runs": 4,
+      "km": 6.5,
+      "first_run": "2026-09-21"
+    },
+    {
+      "suburb": "South Wharf",
+      "runs": 4,
+      "km": 2.0,
+      "first_run": "2026-08-13"
+    },
+    {
+      "suburb": "Box Hill North",
+      "runs": 3,
+      "km": 6.9,
+      "first_run": "2026-07-24"
+    },
+    {
+      "suburb": "Toorak",
+      "runs": 3,
+      "km": 6.3,
+      "first_run": "2026-09-21"
+    },
+    {
+      "suburb": "Richmond",
+      "runs": 3,
+      "km": 4.5,
+      "first_run": "2026-09-24"
+    },
+    {
+      "suburb": "Docklands",
+      "runs": 2,
+      "km": 10.3,
+      "first_run": "2026-11-10"
+    },
+    {
+      "suburb": "Middle Park",
+      "runs": 2,
+      "km": 1.2,
+      "first_run": "2026-08-17"
+    },
+    {
+      "suburb": "Kew",
+      "runs": 1,
+      "km": 4.3,
+      "first_run": "2026-10-11"
+    },
+    {
+      "suburb": "West Melbourne",
+      "runs": 1,
+      "km": 4.1,
+      "first_run": "2026-11-10"
+    },
+    {
+      "suburb": "Abbotsford",
+      "runs": 1,
+      "km": 3.1,
+      "first_run": "2026-10-11"
+    },
+    {
+      "suburb": "East Melbourne",
+      "runs": 1,
+      "km": 2.3,
+      "first_run": "2026-12-09"
+    },
+    {
+      "suburb": "Fairfield",
+      "runs": 1,
+      "km": 2.2,
+      "first_run": "2026-10-11"
+    },
+    {
+      "suburb": "Collingwood",
+      "runs": 1,
+      "km": 1.9,
+      "first_run": "2026-12-09"
+    },
+    {
+      "suburb": "St Kilda",
+      "runs": 1,
+      "km": 1.6,
+      "first_run": "2026-09-08"
+    },
+    {
+      "suburb": "Carlton",
+      "runs": 1,
+      "km": 1.5,
+      "first_run": "2026-12-09"
+    },
+    {
+      "suburb": "St Kilda West",
+      "runs": 1,
+      "km": 1.0,
+      "first_run": "2026-09-08"
+    },
+    {
+      "suburb": "Alphington",
+      "runs": 1,
+      "km": 0.9,
+      "first_run": "2026-10-11"
+    },
+    {
+      "suburb": "Fitzroy",
+      "runs": 1,
+      "km": 0.9,
+      "first_run": "2026-12-09"
+    },
+    {
+      "suburb": "Kew East",
+      "runs": 1,
+      "km": 0.5,
+      "first_run": "2026-10-11"
+    },
+    {
+      "suburb": "Ivanhoe",
+      "runs": 1,
+      "km": 0.5,
+      "first_run": "2026-10-11"
+    }
+  ],
+  "recent_runs": [
+    {
+      "date": "2026-12-09",
+      "km": 9.7,
+      "suburbs": [
+        "Southbank",
+        "Melbourne",
+        "Carlton",
+        "Fitzroy",
+        "Collingwood",
+        "East Melbourne"
+      ],
+      "new_suburbs": [
+        "Carlton",
+        "Fitzroy",
+        "Collingwood",
+        "East Melbourne"
+      ]
+    },
+    {
+      "date": "2026-12-04",
+      "km": 10.0,
+      "suburbs": [
+        "Southbank",
+        "South Melbourne",
+        "Albert Park"
+      ],
+      "new_suburbs": []
+    },
+    {
+      "date": "2026-11-19",
+      "km": 9.7,
+      "suburbs": [
+        "Southbank",
+        "Melbourne",
+        "South Wharf",
+        "Docklands",
+        "South Melbourne"
+      ],
+      "new_suburbs": []
+    },
+    {
+      "date": "2026-11-17",
+      "km": 2.7,
+      "suburbs": [
+        "Southbank",
+        "Melbourne"
+      ],
+      "new_suburbs": []
+    },
+    {
+      "date": "2026-11-11",
+      "km": 9.6,
+      "suburbs": [
+        "Southbank",
+        "South Wharf",
+        "South Melbourne",
+        "Port Melbourne"
+      ],
+      "new_suburbs": []
+    },
+    {
+      "date": "2026-11-11",
+      "km": 5.7,
+      "suburbs": [
+        "Southbank",
+        "Melbourne",
+        "South Yarra"
+      ],
+      "new_suburbs": []
+    },
+    {
+      "date": "2026-11-10",
+      "km": 10.9,
+      "suburbs": [
+        "Southbank",
+        "Melbourne",
+        "Docklands",
+        "West Melbourne"
+      ],
+      "new_suburbs": [
+        "Docklands",
+        "West Melbourne"
+      ]
+    },
+    {
+      "date": "2026-11-05",
+      "km": 10.0,
+      "suburbs": [
+        "Southbank",
+        "Melbourne",
+        "South Yarra",
+        "Cremorne"
+      ],
+      "new_suburbs": []
+    }
+  ]
+}
