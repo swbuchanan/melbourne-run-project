@@ -100,7 +100,7 @@ uv run melbourne-run update --site /path/to/swbuchanan.github.io
 That downloads new Strava runs into `gpx/`, adds the new Melbourne ones to `tracked_data/melbourne_runs.json`, regenerates the published map and numbers into `publish/`, and copies them into the website checkout.
 The published map draws each route without the parts within 500 m of home (`publish.PRIVACY_RADIUS_METRES`); the numbers still count the full routes.
 It marks nothing at home and opens fitted to the drawn routes.
-Commit and push the website to publish them.
+Commit and push the website to publish them sooner than the daily workflows would; see [Automatic updates](#automatic-updates).
 Without `--site`, it prints the command that copies them in.
 
 - `--no-fetch` rebuilds from the GPX files already on disk without calling Strava.
@@ -162,8 +162,12 @@ With nothing new it commits and publishes nothing.
 Running it by hand with **republish** ticked publishes even when `tracked_data/` is unchanged, for example after a change to `publish.py`.
 Every run, including a re-run of a failed one, starts from the newest commit on `master`.
 
-The website is meant to take the files from there with a scheduled workflow of its own, which copies the `published` branch in and rebuilds the site.
-That workflow belongs in the swbuchanan.github.io repository and does not exist yet; until it does, publish with `melbourne-run update --site` as above.
+The website takes the files from there with a scheduled workflow of its own, `.github/workflows/melbourne-runs.yml` in the swbuchanan.github.io repository.
+It runs every day at 14:23 UTC, two hours after this one, and on demand from that repository's Actions tab.
+It copies the two files from the `published` branch into the website, commits them when they changed, and starts the site's deploy; when they are unchanged it prints "Tracker unchanged." and does nothing else.
+So a new run reaches the website within about two hours of the next daily run here, with no manual step.
+To publish a new run sooner by hand, run this repository's Update runs workflow first and then the website's workflow: the website's workflow alone only copies what the `published` branch already holds.
+`melbourne-run update --site` remains the manual way to publish from this machine.
 This repository holds no credentials for the website, and the website needs none for this public repository.
 
 ## Setting it up
