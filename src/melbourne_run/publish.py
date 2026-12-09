@@ -328,8 +328,8 @@ def build_map(
     return route_map
 
 
-def _finalise_html(path: Path) -> None:
-    """Make folium's export a valid standalone document.
+def finalise_html(path: Path, title: str = PAGE_TITLE) -> None:
+    """Make folium's export a valid standalone document titled ``title``.
 
     Folium emits no ``<title>`` or ``lang``, and closes ``</body>`` before the
     script it appends. The site's own ``scripts/update-runs.sh`` patches the
@@ -339,7 +339,7 @@ def _finalise_html(path: Path) -> None:
     html = path.read_text()
     html = html.replace("<html>", '<html lang="en">', 1)
     if "<title>" not in html:
-        html = html.replace("<head>", f"<head>\n    <title>{PAGE_TITLE}</title>", 1)
+        html = html.replace("<head>", f"<head>\n    <title>{title}</title>", 1)
     # Move the single stray </body> to just before </html>.
     html = re.sub(r"\n\s*</body>\s*\n", "\n", html, count=1)
     html = html.replace("</html>", "</body>\n</html>", 1)
@@ -415,7 +415,7 @@ def main(output_dir: Path | str = DEFAULT_OUTPUT_DIR) -> tuple[Path, Path]:
 
     map_path = output_dir / MAP_FILENAME
     build_map(progress, runs, suburbs).save(str(map_path))
-    _finalise_html(map_path)
+    finalise_html(map_path)
 
     data_path = output_dir / DATA_FILENAME
     data_path.write_text(json.dumps(build_data(progress), indent=2) + "\n")

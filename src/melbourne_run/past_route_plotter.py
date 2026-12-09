@@ -22,9 +22,14 @@ TILES_REFERRER_POLICY = "strict-origin-when-cross-origin"
 SERVE_PORT = 8000
 
 
-def add_basemap(route_map):
-    """Add the project's OSM basemap to a folium map built with ``tiles=None``."""
-    folium.TileLayer(TILES, referrerPolicy=TILES_REFERRER_POLICY).add_to(route_map)
+def add_basemap(route_map, **options):
+    """Add the project's OSM basemap to a folium map built with ``tiles=None``.
+
+    ``options`` go to :class:`folium.TileLayer`.
+    """
+    folium.TileLayer(TILES, referrerPolicy=TILES_REFERRER_POLICY, **options).add_to(
+        route_map
+    )
     return route_map
 
 
