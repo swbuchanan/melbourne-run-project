@@ -142,7 +142,7 @@ Settled; revisit only with the owner.
   `melbourne-run update` locally picks it up from `gpx/`.
 - **Vendored `strava2gpx`:** a refused refresh (HTTP 400 or 401) now raises `StravaAuthError` instead of the generic error, and the "no access token" log names the reply's fields instead of printing the reply, which can hold token values.
 - **Website side, not in this repository:** the website needs its own scheduled workflow that copies the `published` branch in and starts its Hugo deploy; until it exists, `melbourne-run update --site` remains the way to publish.
-  It now exists: swbuchanan.github.io's `.github/workflows/melbourne-runs.yml` runs daily at 14:23 UTC, two hours after `update-runs.yml`, copies the `published` branch in when it changed and starts the deploy; `melbourne-run update --site` remains the manual path.
+  It now exists as swbuchanan.github.io's `.github/workflows/melbourne-runs.yml`; the README's Automatic updates section describes it.
 - **Coverage now follows the line, not the trackpoints.** Before, a suburb counted only if a stored trackpoint fell inside it, and each segment's length went to the suburb at its end point.
   Stored runs are decimated, so a straight run across a narrow suburb or a corner can keep no point inside it; that suburb would be missed.
   No such miss had been seen; the risk was latent.
