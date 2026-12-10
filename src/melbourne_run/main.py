@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import boundaries, paths, publish, run_store
+from . import boundaries, overpass, paths, publish, run_store
 from . import progress as progress_module
 from .strava2gpx import Strava2GPXError, StravaAuthError
 
@@ -442,7 +442,11 @@ def main() -> int:
     if not getattr(args, "func", None):
         parser.print_help()
         return 0
-    return args.func(args)
+    try:
+        return args.func(args)
+    except overpass.OverpassBusyError as error:
+        print(error, file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

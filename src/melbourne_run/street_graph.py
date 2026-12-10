@@ -28,7 +28,7 @@ import networkx as nx
 import osmnx as ox
 from osmnx import _overpass
 
-from . import boundaries, paths
+from . import boundaries, overpass, paths
 
 # Set before any osmnx call, so the cache is shared whatever the current
 # directory is, instead of landing in a new cache/ next to each caller.
@@ -225,13 +225,15 @@ def fetch_polygon(suburbs: list[str], data_dir: Path | str = paths.DATA_DIR):
 
 
 def _fetch_combined_graph(polygon) -> nx.MultiDiGraph:
-    return ox.graph_from_polygon(
-        polygon,
-        network_type=NETWORK_TYPE,
-        custom_filter=list(WAY_FILTERS),
-        simplify=True,
-        retain_all=True,
-        truncate_by_edge=True,
+    return overpass.fetch(
+        lambda: ox.graph_from_polygon(
+            polygon,
+            network_type=NETWORK_TYPE,
+            custom_filter=list(WAY_FILTERS),
+            simplify=True,
+            retain_all=True,
+            truncate_by_edge=True,
+        )
     )
 
 

@@ -50,7 +50,7 @@ from pyproj import Transformer
 from shapely.geometry import MultiLineString, MultiPolygon, Polygon
 from shapely.geometry.base import BaseGeometry
 
-from . import paths, run_store, street_graph
+from . import overpass, paths, run_store, street_graph
 from .map_matching import (
     SAMPLE_SPACING_M,
     NetworkIndex,
@@ -351,13 +351,16 @@ def query_polygon(polygon):
 def fetch_osm_ways(polygon) -> gpd.GeoDataFrame:
     """Every way matching :data:`OSM_TAGS` within ``polygon`` (EPSG:4326).
 
-    Read-only Overpass queries through osmnx, cached in ``cache/``.
+    Read-only Overpass queries through osmnx, cached in ``cache/``, that
+    wait out a busy server (see :mod:`melbourne_run.overpass`).
     The graph's area always holds mapped ways, so an empty answer is a
     failed request and raises rather than reporting every place as unmapped.
     """
     print("Fetching the mapped ways for the graph's area from OSM...")
     try:
-        return ox.features_from_polygon(query_polygon(polygon), OSM_TAGS)
+        return overpass.fetch(
+            lambda: ox.features_from_polygon(query_polygon(polygon), OSM_TAGS)
+        )
     except InsufficientResponseError as err:
         raise RuntimeError(
             "No mapped OSM ways came back for the graph's area. That means the "
