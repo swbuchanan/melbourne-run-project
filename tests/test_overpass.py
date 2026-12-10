@@ -5,6 +5,7 @@ adapter with canned answers per server, so the busy-status hook and osmnx's
 own request code run for real. Waits go to a list instead of sleeping.
 """
 
+import itertools
 import random
 import sys
 from http import HTTPStatus
@@ -255,18 +256,27 @@ def test_osmnx_settings_are_restored(monkeypatch, offline_osmnx, answers):
     assert kwargs["hooks"]["response"][0] is keep
 
 
-def test_the_default_backoff_waits_minutes_not_longer():
-    backoff = overpass.DEFAULT_BACKOFF
-    longest_per_server = sum(
-        backoff.first_wait_s * 2**retry * (1 + backoff.jitter)
-        for retry in range(backoff.attempts - 1)
-    )
-    servers = 1 + len(overpass.BACKUP_ENDPOINTS)
+class _ExtremeRng(random.Random):
+    """Always picks the given end of the jitter range."""
 
-    assert longest_per_server * servers < 3 * 60
-    assert backoff.budget_s <= 5 * 60
-    for retry, wait in enumerate(backoff.waits(random.Random(0))):
-        assert wait <= backoff.first_wait_s * 2**retry * (1 + backoff.jitter)
+    def __init__(self, end: int):
+        super().__init__(0)
+        self.end = end
+
+    def uniform(self, a, b):
+        return b if self.end > 0 else a
+
+
+@pytest.mark.parametrize("end", [-1, 1])
+def test_the_default_backoff_waits_under_a_minute_per_server(end):
+    waits = overpass.DEFAULT_BACKOFF.waits(_ExtremeRng(end))
+
+    assert waits
+    assert sum(waits) < 60
+    # The server asks to double the wait after each failed retry.
+    for earlier, later in itertools.pairwise(waits):
+        assert later == pytest.approx(2 * earlier)
+    assert overpass.DEFAULT_BACKOFF.budget_s <= 5 * 60
 
 
 def test_the_cli_reports_busy_servers_in_one_line(monkeypatch, capsys):
