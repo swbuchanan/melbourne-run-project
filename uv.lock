@@ -1067,6 +1067,7 @@ dependencies = [
     { name = "pandas" },
     { name = "pyogrio" },
     { name = "python-dotenv" },
+    { name = "requests" },
     { name = "shapely" },
 ]
 
@@ -1093,6 +1094,7 @@ requires-dist = [
     { name = "pandas", specifier = ">=3.0.5" },
     { name = "pyogrio", specifier = ">=0.13.0" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
+    { name = "requests", specifier = ">=2.34.2" },
     { name = "shapely", specifier = ">=2.1.2" },
 ]
 

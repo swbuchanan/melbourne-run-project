@@ -143,7 +143,8 @@ At 8 km that is 72 suburbs: the fetch took about five minutes, and the cached gr
 Each plan after that takes about a minute and 3 GB of memory, most of it reading the cached graph.
 The cache, `data/street_graph.graphml`, holds one suburb list at a time and the notebooks use a smaller one, so switching between them fetches again.
 Fetching also needs the full-resolution boundaries in `data/suburbs.geojson`; see [What counts as Melbourne](#what-counts-as-melbourne).
-The public Overpass server sometimes turns a request away when it is busy; run the command again later.
+When the public Overpass server is busy, the fetch waits and retries, then tries a backup public server, for up to about four minutes in all.
+If every server stays busy, the command stops with a one-line message; run it again a few minutes later.
 
 Routes stay in `data/`, which is gitignored.
 They start at home, so do not publish them.
