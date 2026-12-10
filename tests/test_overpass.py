@@ -177,6 +177,35 @@ def test_when_every_server_stays_busy_it_names_them_all(monkeypatch, offline_osm
     )
 
 
+def test_slow_failures_spend_the_budget_but_every_server_is_tried(
+    monkeypatch, offline_osmnx
+):
+    asked = serve(monkeypatch, {"overpass-api.de": [504], "backup.example": [504]})
+    now = [0.0]
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    def slow_call():
+        now[0] += 150  # each failure takes minutes, like a request timing out
+        return osmnx_cafes()
+
+    with pytest.raises(overpass.OverpassBusyError):
+        overpass.fetch(
+            slow_call,
+            backups=(BACKUP,),
+            backoff=overpass.Backoff(attempts=3, first_wait_s=10, budget_s=240),
+            sleep=sleep,
+            clock=lambda: now[0],
+            rng=random.Random(0),
+            report=lambda line: None,
+        )
+
+    # 150 s, a wait of about 10 s, 150 s: a further wait would end past the
+    # 240 s budget, so the main server gets two tries and the backup one.
+    assert asked == ["overpass-api.de"] * 2 + ["backup.example"]
+
+
 def test_an_error_that_will_not_clear_is_not_retried(monkeypatch, offline_osmnx):
     asked = serve(monkeypatch, {"overpass-api.de": [400]})
     waits, lines = [], []
@@ -235,6 +264,7 @@ def test_the_default_backoff_waits_minutes_not_longer():
     servers = 1 + len(overpass.BACKUP_ENDPOINTS)
 
     assert longest_per_server * servers < 3 * 60
+    assert backoff.budget_s <= 5 * 60
     for retry, wait in enumerate(backoff.waits(random.Random(0))):
         assert wait <= backoff.first_wait_s * 2**retry * (1 + backoff.jitter)
 

@@ -46,11 +46,17 @@ class Backoff:
     The waits double from ``first_wait_s``, each shifted by up to ``jitter``
     of itself either way, so clients that failed together do not retry
     together. The defaults wait under a minute per server.
+
+    ``budget_s`` caps the whole fetch, counting the time requests take as
+    well as the waits: a slow server can take minutes to fail, and osmnx
+    itself may pause before each request. Once it is spent, no server is
+    retried, though each one not yet tried still gets one try.
     """
 
     attempts: int = 3
     first_wait_s: float = 15.0
     jitter: float = 0.25
+    budget_s: float = 4 * 60
 
     def waits(self, rng: random.Random) -> list[float]:
         """The waits between this many attempts on one server."""
@@ -131,14 +137,16 @@ def fetch[T](
     backups: Sequence[str] = BACKUP_ENDPOINTS,
     backoff: Backoff = DEFAULT_BACKOFF,
     sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
     rng: random.Random | None = None,
     report: Callable[[str], None] = _report,
 ) -> T:
     """Return ``call()``, an osmnx Overpass download, waiting out busy servers.
 
     ``call`` is tried on osmnx's configured server, then on each of
-    ``backups`` in turn, ``backoff.attempts`` times each, with a line through
-    ``report`` before every wait or switch. Servers are tried one at a time,
+    ``backups`` in turn, up to ``backoff.attempts`` times each within
+    ``backoff.budget_s`` by ``clock``, with a line through ``report`` before
+    every wait or switch. Servers are tried one at a time,
     never in parallel. osmnx's settings are restored afterwards, however it
     ends.
 
@@ -154,6 +162,7 @@ def fetch[T](
     endpoints = [original_url, *(url for url in backups if url != original_url)]
     hosts = [_host(url) for url in endpoints]
 
+    deadline = clock() + backoff.budget_s
     settings.requests_kwargs = _with_busy_hook(original_kwargs)
     try:
         for index, endpoint in enumerate(endpoints):
@@ -171,6 +180,8 @@ def fetch[T](
                     if attempt == len(waits):
                         break
                     wait = waits[attempt]
+                    if clock() + wait > deadline:
+                        break
                     report(
                         f"Map server {hosts[index]} is busy ({_describe(error)}); retrying "
                         f"in {wait:.0f} s (attempt {attempt + 2} of "
