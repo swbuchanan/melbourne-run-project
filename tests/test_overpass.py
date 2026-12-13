@@ -5,6 +5,7 @@ adapter with canned answers per server, so the busy-status hook and osmnx's
 own request code run for real. Waits go to a list instead of sleeping.
 """
 
+import io
 import itertools
 import random
 import sys
@@ -14,6 +15,7 @@ import osmnx as ox
 import pytest
 import requests
 import shapely
+import urllib3
 from osmnx import _http
 from osmnx._errors import ResponseStatusCodeError
 
@@ -36,14 +38,19 @@ CAFE = {
 }
 AREA = shapely.box(144.95, -37.83, 144.97, -37.81)
 
+# An answer that starts a 200 reply, then drops the connection mid-body.
+CUT_OFF = "cut off"
+
 
 def serve(monkeypatch, answers):
     """Answer requests from ``answers``: host -> list of statuses or errors.
 
     Each request to a host takes the next answer in its list; the last one
     repeats. A status answers with :data:`CAFE` when 200, else with a plain
-    text body. An exception instance is raised instead. Returns the hosts
-    asked, in order.
+    text body. An exception instance is raised instead. :data:`CUT_OFF`
+    answers 200 with a body that stops partway, so requests itself fails while
+    reading it, as it does when a server drops the connection. Returns the
+    hosts asked, in order.
     """
     asked = []
 
@@ -54,6 +61,19 @@ def serve(monkeypatch, answers):
         answer = queue.pop(0) if len(queue) > 1 else queue[0]
         if isinstance(answer, Exception):
             raise answer
+        if answer == CUT_OFF:
+            body = requests.compat.json.dumps(CAFE).encode()
+            raw = urllib3.HTTPResponse(
+                body=io.BytesIO(body[: len(body) // 2]),
+                headers={
+                    "Content-Type": "application/json",
+                    "Content-Length": str(len(body)),
+                },
+                status=200,
+                preload_content=False,
+                enforce_content_length=True,
+            )
+            return adapter.build_response(request, raw)
         response = requests.Response()
         response.status_code = answer
         response.reason = HTTPStatus(answer).phrase
@@ -141,6 +161,32 @@ def test_unreachable_and_slow_servers_are_retried(monkeypatch, offline_osmnx):
     assert len(waits) == 2
     assert "(could not connect)" in lines[0]
     assert "(no answer in time)" in lines[1]
+
+
+def test_a_reply_cut_off_mid_stream_is_retried(monkeypatch, offline_osmnx):
+    asked = serve(monkeypatch, {"overpass-api.de": [CUT_OFF, 200]})
+    waits, lines = [], []
+
+    features = fetch(osmnx_cafes, waits, lines)
+
+    assert features["amenity"].tolist() == ["cafe"]
+    assert asked == ["overpass-api.de"] * 2
+    assert len(waits) == 1
+    assert "(reply cut off)" in lines[0]
+
+
+def test_replies_that_keep_being_cut_off_end_as_busy(monkeypatch, offline_osmnx):
+    asked = serve(
+        monkeypatch, {"overpass-api.de": [CUT_OFF], "backup.example": [CUT_OFF]}
+    )
+    waits, lines = [], []
+
+    with pytest.raises(overpass.OverpassBusyError) as raised:
+        fetch(osmnx_cafes, waits, lines)
+
+    assert asked == ["overpass-api.de"] * 3 + ["backup.example"] * 3
+    assert len(waits) == 4
+    assert raised.value.hosts == ["overpass-api.de", "backup.example"]
 
 
 def test_a_server_that_stays_busy_gives_way_to_a_backup(monkeypatch, offline_osmnx):
