@@ -6,7 +6,9 @@ and ask clients to retry with exponential backoff. :func:`fetch` runs an
 osmnx call that way. It retries the whole call on the configured server a few
 times with growing, jittered waits, then moves on to a backup public server,
 one server at a time, and raises :class:`OverpassBusyError` when none of them
-answered. Any other failure, such as a malformed query, is raised at once.
+answered. A server that cannot be reached, does not answer in time or cuts its
+reply off mid-stream is retried the same way. Any other failure, such as a
+malformed query, is raised at once.
 
 Retrying the whole call is cheap: osmnx caches every successful sub-request
 in ``cache/``, keyed by its URL, so a retry on the same server re-sends only
@@ -97,10 +99,17 @@ def _raise_if_busy(response: requests.Response, *args, **kwargs) -> None:
         raise _BusyResponse(response)
 
 
-# A busy answer, or a server that could not be reached or did not answer in
-# time; requests raises both of the latter for the request and for osmnx's
-# check of the server's /status before it.
-TRANSIENT_ERRORS = (_BusyResponse, requests.ConnectionError, requests.Timeout)
+# A busy answer, a server that could not be reached or did not answer in
+# time, or a reply cut off mid-stream. requests raises the middle two for the
+# request and for osmnx's check of the server's /status before it, and
+# ChunkedEncodingError when the connection drops while it reads a reply's body
+# (urllib3's IncompleteRead), after the response hooks have run.
+TRANSIENT_ERRORS = (
+    _BusyResponse,
+    requests.ConnectionError,
+    requests.Timeout,
+    requests.exceptions.ChunkedEncodingError,
+)
 
 
 def _describe(error: Exception) -> str:
@@ -110,6 +119,8 @@ def _describe(error: Exception) -> str:
         return "no answer in time"
     if isinstance(error, requests.ConnectionError):
         return "could not connect"
+    if isinstance(error, requests.exceptions.ChunkedEncodingError):
+        return "reply cut off"
     return str(error)
 
 
